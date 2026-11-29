@@ -29,6 +29,12 @@ class APIConfig:
     TMDB_BASE_URL: str = 'https://api.themoviedb.org/3'
     TMDB_IMAGE_BASE_URL: str = 'https://image.tmdb.org/t/p/w500'
     TMDB_BACKDROP_BASE_URL: str = 'https://image.tmdb.org/t/p/w1280'
+    ANILIST_GRAPHQL_URL: str = os.getenv(
+        'ANILIST_GRAPHQL_URL', 'https://graphql.anilist.co'
+    )
+    KITSU_API_BASE_URL: str = os.getenv(
+        'KITSU_API_BASE_URL', 'https://kitsu.io/api/edge'
+    )
     EMNEX_ANIME_API_KEY: str = os.getenv('EMNEX_ANIME_API_KEY', '')
     EMNEX_ANIME_BASE_URL: str = os.getenv(
         'EMNEX_ANIME_BASE_URL', 'https://api.emnexanime.site'
