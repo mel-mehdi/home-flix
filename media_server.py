@@ -677,6 +677,78 @@ def watch_emnex_episode(anilist_id, episode_number):
         title=f'Anime - Episode {episode_number}',
     )
 
+
+def _emnex_anime_match(tmdb_id, kind: str, season: int = 1, episode: int = 1):
+    """Finds the EmnexAnime (AniList) entry and episode for a TMDB anime title.
+
+    TMDB and AniList cut shows differently: TMDB may keep one long season (One Piece,
+    Frieren) where AniList has one entry per cour or season. So the TMDB episode is
+    counted from the start of the show and walked through the show's AniList TV entries
+    in release order. The first entry must come out the same year as the show on TMDB,
+    which keeps a different show with a similar name from being played.
+    Returns (anilist_id, episode_number) or None when the title is not anime or not found.
+    """
+    if not api_config.EMNEX_ANIME_API_KEY or not tmdb_id:
+        return None
+    details = get_cached_tmdb_data(f"{api_config.TMDB_BASE_URL}/{'movie' if kind == 'movie' else 'tv'}/{tmdb_id}", "")
+    genre_ids = {g.get('id') for g in details.get('genres') or []}
+    if 16 not in genre_ids or details.get('original_language') != 'ja':
+        return None
+
+    if kind == 'movie':
+        names = [details.get('title'), details.get('original_title')]
+        year = (details.get('release_date') or '')[:4]
+        wanted_formats = ('MOVIE',)
+    else:
+        names = [details.get('name'), details.get('original_name')]
+        year = (details.get('first_air_date') or '')[:4]
+        wanted_formats = ('TV', 'TV_SHORT')
+
+    items = []
+    for name in filter(None, dict.fromkeys(names)):
+        try:
+            found = emnex_client.get(f"/api/search/{quote(name, safe='')}").get('items') or []
+        except EmnexAnimeError as exc:
+            logger.warning("EmnexAnime search failed for %r: %s", name, exc)
+            return None
+        items = [i for i in found if i.get('id') and i.get('format') in wanted_formats
+                 and i.get('status') in ('FINISHED', 'RELEASING')]
+        if any(str(i.get('year') or '') == year for i in items):
+            break
+    else:
+        return None
+
+    if kind == 'movie':
+        same_year = [i for i in items if str(i.get('year') or '') == year]
+        best = max(same_year, key=lambda i: i.get('popularity') or 0)
+        return best['id'], 1
+
+    # The show's entries in release order, starting at the one that matches TMDB's first year
+    chain = sorted(items, key=lambda i: (i.get('year') or 9999, i['id']))
+    while chain and str(chain[0].get('year') or '') != year:
+        chain.pop(0)
+    seasons = [s for s in details.get('seasons') or [] if s.get('season_number', 0) > 0]
+    remaining = sum(s.get('episode_count') or 0 for s in seasons if s['season_number'] < season) + episode
+    for entry in chain:
+        count = entry.get('episodes')
+        if not count or remaining <= count:  # no count = still airing, so it is the last entry
+            return entry['id'], remaining
+        remaining -= count
+    return None
+
+
+def add_emnex_source(embed_sources: List[str], tmdb_id, kind: str, season: int = 1, episode: int = 1) -> List[str]:
+    """Puts the EmnexAnime HLS player first in an anime's source list; other titles are unchanged"""
+    try:
+        match = _emnex_anime_match(tmdb_id, kind, season, episode)
+    except Exception as exc:  # the regular sources must still load
+        logger.warning("EmnexAnime lookup failed for TMDB %s: %s", tmdb_id, exc)
+        return embed_sources
+    if not match:
+        return embed_sources
+    anilist_id, episode_number = match
+    return [f"{request.host_url.rstrip('/')}/watch/emnex/{anilist_id}/{episode_number}", *embed_sources]
+
 @app.route('/anime')
 @measure_time
 def anime():
@@ -780,6 +852,7 @@ def watch_movie(imdb_id):
         
         # Generate multiple embed sources using config
         embed_sources = get_embed_sources('movie', tmdb_id or imdb_id)
+        embed_sources = add_emnex_source(embed_sources, tmdb_id, 'movie')
         embed_url = embed_sources[0] if embed_sources else ""
         
         return render_template('player.html', 
@@ -1091,8 +1164,9 @@ def watch_episode(imdb_id, season_number, episode_number):
         
         # Generate multiple embed sources using config
         embed_sources = get_embed_sources('episode', tmdb_id or imdb_id, season_number, episode_number)
+        embed_sources = add_emnex_source(embed_sources, tmdb_id, 'tv', season_number, episode_number)
         embed_url = embed_sources[0] if embed_sources else ""
-        
+
         return render_template('player.html',
                              embed_url=embed_url,
                              embed_sources=embed_sources,
