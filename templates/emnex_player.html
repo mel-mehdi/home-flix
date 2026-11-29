@@ -18,13 +18,16 @@
 <body>
     <div class="emnex-meta">{{ provider }} · {{ track_type|upper }}</div>
     <div class="emnex-player">
-        <video id="video" controls autoplay{% if poster %} poster="{{ poster }}"{% endif %}>
+        <video id="video" controls autoplay crossorigin="anonymous"{% if poster %} poster="{{ poster }}"{% endif %}>
+            {# Arabic is the default when the episode has it; otherwise the API's own default #}
+            {% set has_arabic = subtitles|selectattr('lang', 'equalto', 'Arabic')|list|length > 0 %}
             {% for subtitle in subtitles %}
+            {% set is_default = (subtitle.lang == 'Arabic') if has_arabic else subtitle.default %}
             <track kind="subtitles"
                    src="{{ subtitle.url }}"
-                   srclang="{{ subtitle.lang|lower|replace(' ', '-') }}"
+                   srclang="{{ 'ar' if subtitle.lang == 'Arabic' else subtitle.lang|lower|replace(' ', '-') }}"
                    label="{{ subtitle.lang }}"
-                   {% if subtitle.default %}default{% endif %}>
+                   {% if is_default %}default{% endif %}>
             {% endfor %}
         </video>
     </div>
@@ -36,6 +39,38 @@
         const outro = {{ outro|tojson }};
         const video = document.getElementById('video');
         const skipButton = document.getElementById('skipButton');
+
+        // Show the default track (Arabic when there is one) and hide the others
+        function showDefaultSubtitle() {
+            const defaultTrack = video.querySelector('track[default]');
+            for (const track of video.textTracks) {
+                track.mode = defaultTrack && track.label === defaultTrack.label ? 'showing' : 'disabled';
+            }
+        }
+        video.addEventListener('loadedmetadata', showDefaultSubtitle, { once: true });
+
+        // ?startAt=<seconds> comes from HomeFlix's player when resuming
+        const startAt = parseInt(new URLSearchParams(location.search).get('startAt'), 10) || 0;
+        if (startAt > 0) {
+            video.addEventListener('loadedmetadata', () => { video.currentTime = startAt; }, { once: true });
+        }
+
+        // Report playback to HomeFlix's player the way VidLink does, so it saves
+        // progress (Continue Watching) and remembers that this source works
+        function report(event) {
+            if (window.parent === window) return;
+            window.parent.postMessage({
+                type: 'PLAYER_EVENT',
+                data: { event, currentTime: video.currentTime, duration: video.duration || 0 },
+            }, location.origin);
+        }
+        ['play', 'pause', 'seeked', 'ended'].forEach(name => video.addEventListener(name, () => report(name)));
+        let lastReport = 0;
+        video.addEventListener('timeupdate', () => {
+            if (Date.now() - lastReport < 1000) return;
+            lastReport = Date.now();
+            report('timeupdate');
+        });
 
         if (Hls.isSupported()) {
             const hls = new Hls();

@@ -217,7 +217,11 @@
             const params = url.searchParams;
             const start = Math.floor(startAt || 0);
 
-            if (host.includes('vidlink')) {
+            if (url.origin === location.origin && url.pathname.startsWith('/watch/emnex/')) {
+                // HomeFlix's own anime player (templates/emnex_player.html). Always set,
+                // even at 0, because supportsStartAt looks for a changed URL.
+                params.set('startAt', start);
+            } else if (host.includes('vidlink')) {
                 // Documented on vidlink.pro
                 params.set('primaryColor', NETFLIX_RED);
                 params.set('secondaryColor', NETFLIX_TRACK);
