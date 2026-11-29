@@ -20,6 +20,7 @@ from config import api_config, cache_config, server_config, pagination_config, g
 from utils import cache_manager, make_api_request, measure_time
 from anime_catalog import AnimeCatalog, TV_GENRES, MOVIE_GENRES, SORTS
 from emnex_api import EmnexAnimeClient, EmnexAnimeError
+from anime_metadata import AnimeMetadataClient, AnimeMetadataError
 import source_health
 import arabic_subtitles
 from functools import lru_cache
@@ -539,6 +540,7 @@ anime_catalog = AnimeCatalog(
 )
 
 emnex_client = EmnexAnimeClient()
+anime_metadata_client = AnimeMetadataClient()
 
 
 def _emnex_error_response(exc: EmnexAnimeError):
@@ -725,6 +727,26 @@ def _emnex_anime_match(tmdb_id, kind: str, season: int = 1, episode: int = 1):
 
     first = None
     for name in filter(None, dict.fromkeys(names)):
+        # AniList is the primary, free metadata identity source. Emnex remains
+        # the playback resolver and can still use an AniList ID directly.
+        try:
+            anilist_matches = anime_metadata_client.anilist.search(name, 15)
+            candidates = [
+                i for i in anilist_matches
+                if i.get('id') and i.get('format') in wanted_formats
+                and i.get('status') in ('FINISHED', 'RELEASING')
+                and year_gap(i) <= 1
+            ]
+            if candidates:
+                first = min(candidates, key=lambda i: (
+                    year_gap(i),
+                    i.get('format') != 'TV',
+                    -(i.get('popularity') or 0),
+                ))
+                break
+        except AnimeMetadataError as exc:
+            logger.info("AniList metadata fallback unavailable for %r: %s", name, exc)
+
         try:
             found = emnex_client.get(f"/api/search/{quote(name, safe='')}").get('items') or []
         except EmnexAnimeError as exc:
@@ -855,6 +877,38 @@ def api_anime_browse():
     if kind not in ('tv', 'movie') or sort not in SORTS or page < 1 or (genre and genre not in allowed_genres):
         return {'error': 'kind must be tv or movie, sort one of popular/top/new, page at least 1'}, 400
     return anime_catalog.browse(kind, sort, genre, page)
+
+
+@app.route('/api/anime/catalog/search')
+def api_anime_catalog_search():
+    """Free AniList search with Kitsu fallback.
+
+    This route returns catalog metadata only. Audio/subtitle language fields are
+    intentionally empty: SUB/DUB and provider language labels do not prove Arabic.
+    """
+    query = request.args.get('q', '').strip()
+    limit = request.args.get('limit', 15, type=int)
+    if len(query) < 2:
+        return {'error': 'q must contain at least 2 characters'}, 400
+    try:
+        return anime_metadata_client.search(query, limit)
+    except Exception as exc:
+        logger.warning("Anime metadata lookup failed for %r: %s", query, exc)
+        return {'source': 'none', 'results': [], 'fallback': True,
+                'errors': ['Anime metadata providers are unavailable']}, 502
+
+
+@app.route('/api/anime/catalog/anilist/<int:anilist_id>')
+def api_anime_catalog_anilist(anilist_id):
+    """Fetch one anime from AniList for metadata and cross-ID enrichment."""
+    try:
+        item = anime_metadata_client.anilist.get(anilist_id)
+        if not item:
+            return {'error': 'AniList anime not found'}, 404
+        return item
+    except AnimeMetadataError as exc:
+        logger.warning("AniList lookup failed for %s: %s", anilist_id, exc)
+        return {'error': str(exc)}, 502
 
 
 @app.route('/anime/open/<kind>/<int:tmdb_id>')
