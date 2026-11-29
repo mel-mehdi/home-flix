@@ -20,6 +20,7 @@ from config import api_config, cache_config, server_config, pagination_config, g
 from utils import cache_manager, make_api_request, measure_time
 from anime_catalog import AnimeCatalog, TV_GENRES, MOVIE_GENRES, SORTS
 from emnex_api import EmnexAnimeClient, EmnexAnimeError
+import source_health
 from functools import lru_cache
 from typing import List, Dict, Any, Optional
 from urllib.parse import urlparse, quote
@@ -367,72 +368,64 @@ def _populate_image_cache(items: List[Dict[str, Any]], media_type: str):
                 logger.error(f"Error populating cache for {current_type} {tmdb_id}: {e}")
 
 
-def _allows_framing(headers: Dict[str, str]) -> bool:
-    """Return True if the response headers indicate the resource can be framed.
-
-    Checks X-Frame-Options and Content-Security-Policy frame-ancestors.
-    """
-    xfo = headers.get('x-frame-options') or headers.get('X-Frame-Options')
-    if xfo:
-        xfo_val = xfo.lower()
-        if 'deny' in xfo_val or 'sameorigin' in xfo_val:
-            return False
-    csp = headers.get('content-security-policy') or headers.get('Content-Security-Policy')
-    if csp and 'frame-ancestors' in csp:
-        try:
-            # Parse frame-ancestors directive
-            parts = [p.strip() for p in csp.split(';')]
-            fa = [p for p in parts if p.startswith('frame-ancestors')]
-            if fa:
-                fa_vals = fa[0].split()[1:]
-                # If frame-ancestors contains * or 'self', allow; otherwise block
-                if any(v == '*' or "'self'" in v or 'self' in v for v in fa_vals):
-                    return True
-                return False
-        except Exception:
-            # If parsing fails, be conservative and disallow
-            return False
-    return True
-
-
 @lru_cache(maxsize=1)
 def _embed_hosts() -> frozenset:
-    """Hosts of our own embed sources: the only ones /embed_check may contact"""
+    """Hosts of our own embed sources: the only ones the health checks may contact"""
     urls = (get_embed_sources('movie', '0') + get_embed_sources('tv', '0')
             + get_embed_sources('episode', '0', 1, 1))
     return frozenset(urlparse(u).hostname for u in urls)
 
 
+def _is_embed_url(url: str) -> bool:
+    parsed = urlparse(url)
+    return parsed.scheme == 'https' and parsed.hostname in _embed_hosts()
+
+
+def _is_own_anime_player(url: str) -> bool:
+    """Source 1 for anime: /watch/emnex/... on this site (absolute or relative)"""
+    parsed = urlparse(url)
+    same_site = not parsed.netloc or parsed.netloc == request.host
+    return same_site and parsed.path.startswith('/watch/emnex/')
+
+
+@app.route('/api/sources/health', methods=['GET', 'POST'])
+def api_sources_health():
+    """Health of the player's sources (see source_health.py for the states).
+
+    POST {"urls": [...]}: checks the player's sources for one title, in parallel and cached;
+    returns {"results": {url: {state, status, ms, note, checked_at}}}. Only our own embed
+    sites and HomeFlix's anime player are accepted, so this can't fetch arbitrary URLs.
+    GET: what is known right now about every site, without checking anything.
+    """
+    if request.method == 'GET':
+        return jsonify({'sites': source_health.known_sites(),
+                        'emnexanime': source_health.emnex_breaker.status()})
+
+    urls = (request.get_json(silent=True) or {}).get('urls')
+    if not isinstance(urls, list) or not urls or len(urls) > 20 or not all(isinstance(u, str) for u in urls):
+        return jsonify({'error': 'send {"urls": [...]} with 1 to 20 source URLs'}), 400
+    embed_urls = [u for u in urls if _is_embed_url(u)]
+    own = {u: source_health.emnex_breaker.status for u in urls if _is_own_anime_player(u)}
+    results = source_health.check_many(embed_urls, own)
+    for url in urls:
+        results.setdefault(url, {'state': 'unknown', 'note': 'not a known source'})
+    return jsonify({'results': results})
+
+
 @app.route('/embed_check', methods=['POST'])
 def embed_check():
-    """Simple endpoint to test whether an embed url allows framing.
+    """Older single-source check: { "url": "https://..." } -> { url, allows, status_code, state }.
 
-    Expects JSON: { "url": "https://..." }
-    Returns JSON: { "url": "...", "allows": true/false, "status_code": int }
+    The player now uses /api/sources/health; this stays for anything still calling it.
     """
-    try:
-        data = request.get_json(silent=True) or {}
-        url = data.get('url')
-        if not url:
-            return jsonify({'error': 'missing url'}), 400
-
-        # Only check our own embed sources, so this can't be used to fetch arbitrary URLs
-        parsed = urlparse(url)
-        if parsed.scheme != 'https' or parsed.hostname not in _embed_hosts():
-            return jsonify({'error': 'url is not a known embed source'}), 400
-
-        # Use HEAD first to be lighter; follow redirects but capture final headers
-        try:
-            resp = requests.head(url, allow_redirects=True, timeout=5)
-        except Exception:
-            # Fallback to GET if HEAD fails (some hosts don't support HEAD)
-            resp = requests.get(url, allow_redirects=True, timeout=5)
-
-        allows = _allows_framing({k.lower(): v for k, v in resp.headers.items()})
-        return jsonify({'url': url, 'allows': allows, 'status_code': resp.status_code})
-    except Exception as e:
-        logger.error(f"Error in embed_check: {e}")
-        return jsonify({'error': str(e)}), 500
+    url = (request.get_json(silent=True) or {}).get('url')
+    if not url:
+        return jsonify({'error': 'missing url'}), 400
+    if not _is_embed_url(url):
+        return jsonify({'error': 'url is not a known embed source'}), 400
+    result = source_health.check_url(url)
+    return jsonify({'url': url, 'allows': result['state'] != 'refused',
+                    'status_code': result.get('status'), 'state': result['state']})
 
 @app.route('/favicon.ico')
 def favicon():
@@ -731,6 +724,8 @@ def add_emnex_source(embed_sources: List[str], tmdb_id, kind: str, season: int =
     page opens at once. The address is relative, so it keeps the page's own https.
     """
     if not api_config.EMNEX_ANIME_API_KEY or not tmdb_id:
+        return embed_sources
+    if source_health.emnex_breaker.is_paused():  # out of quota or down: don't offer it
         return embed_sources
     try:
         if not _is_anime(_tmdb_details(tmdb_id, kind)):

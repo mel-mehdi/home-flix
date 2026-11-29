@@ -4,6 +4,7 @@ from urllib.parse import urlencode
 import requests
 
 from config import api_config
+from source_health import emnex_breaker
 from utils import cache_manager
 
 
@@ -30,6 +31,11 @@ class EmnexAnimeClient:
         if cached is not None:
             return cached
 
+        # Paused after a quota error or repeated outages (source_health.py): calling now
+        # would only spend quota on an answer that fails
+        if emnex_breaker.is_paused():
+            raise EmnexAnimeError(f'EmnexAnime is paused: {emnex_breaker.reason}', 503)
+
         try:
             response = requests.get(
                 f"{self.base_url}{clean_path}",
@@ -38,7 +44,8 @@ class EmnexAnimeClient:
                 timeout=api_config.REQUEST_TIMEOUT,
             )
         except requests.RequestException as exc:
-            raise EmnexAnimeError(f'EmnexAnime request failed: {exc}') from exc
+            emnex_breaker.record_failure(None, exc.__class__.__name__)
+            raise EmnexAnimeError(f'EmnexAnime request failed: {exc.__class__.__name__}') from exc
 
         try:
             payload = response.json()
@@ -48,7 +55,9 @@ class EmnexAnimeClient:
 
         if not response.ok:
             message = payload.get('error') if isinstance(payload, dict) else 'EmnexAnime request failed'
+            emnex_breaker.record_failure(response.status_code, f'HTTP {response.status_code}')
             raise EmnexAnimeError(str(message or 'EmnexAnime request failed'), response.status_code)
 
+        emnex_breaker.record_success()
         cache_manager.set('emnex', cache_key, payload)
         return payload
