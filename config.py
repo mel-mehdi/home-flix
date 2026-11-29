@@ -33,9 +33,6 @@ class APIConfig:
     EMNEX_ANIME_BASE_URL: str = os.getenv(
         'EMNEX_ANIME_BASE_URL', 'https://api.emnexanime.site'
     )
-    ANIWATCH_API_BASE_URL: str = os.getenv(
-        'ANIWATCH_API_BASE_URL', 'https://aniwatch-api-v1-0.onrender.com'
-    )
     
     # Request timeout in seconds
     REQUEST_TIMEOUT: int = 10
