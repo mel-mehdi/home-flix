@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ title }} - HOME FLIX</title>
+    <link rel="stylesheet" href="/css/player.css?v={{ asset_version }}">
+    <style>
+        .emnex-player { width: 100%; height: 100vh; background: #000; display: grid; place-items: center; }
+        .emnex-player video { width: 100%; height: 100%; object-fit: contain; }
+        .emnex-meta { position: fixed; z-index: 20; left: 20px; top: 16px; color: white;
+                      background: rgba(0,0,0,.72); border-radius: 8px; padding: 8px 12px; }
+        .emnex-skip { position: fixed; z-index: 20; right: 24px; bottom: 80px; display: none;
+                      border: 0; border-radius: 6px; padding: 10px 14px; cursor: pointer;
+                      background: #fff; color: #111; font-weight: 700; }
+    </style>
+</head>
+<body>
+    <div class="emnex-meta">{{ provider }} · {{ track_type|upper }}</div>
+    <div class="emnex-player">
+        <video id="video" controls autoplay{% if poster %} poster="{{ poster }}"{% endif %}>
+            {% for subtitle in subtitles %}
+            <track kind="subtitles"
+                   src="{{ subtitle.url }}"
+                   srclang="{{ subtitle.lang|lower|replace(' ', '-') }}"
+                   label="{{ subtitle.lang }}"
+                   {% if subtitle.default %}default{% endif %}>
+            {% endfor %}
+        </video>
+    </div>
+    <button id="skipButton" class="emnex-skip" type="button">Skip</button>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
+    <script>
+        const hlsUrl = {{ hls_url|tojson }};
+        const intro = {{ intro|tojson }};
+        const outro = {{ outro|tojson }};
+        const video = document.getElementById('video');
+        const skipButton = document.getElementById('skipButton');
+
+        if (Hls.isSupported()) {
+            const hls = new Hls();
+            hls.loadSource(hlsUrl);
+            hls.attachMedia(video);
+        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+            video.src = hlsUrl;
+        } else {
+            document.querySelector('.emnex-meta').textContent = 'HLS playback is not supported by this browser';
+        }
+
+        video.addEventListener('timeupdate', () => {
+            const time = video.currentTime;
+            const canSkipIntro = intro.start != null && intro.end != null &&
+                time >= intro.start && time < intro.end;
+            const canSkipOutro = outro.start != null && outro.end != null &&
+                time >= outro.start && time < outro.end;
+            if (canSkipIntro || canSkipOutro) {
+                skipButton.textContent = canSkipIntro ? 'Skip intro' : 'Skip outro';
+                skipButton.dataset.target = canSkipIntro ? intro.end : outro.end;
+                skipButton.style.display = 'block';
+            } else {
+                skipButton.style.display = 'none';
+            }
+        });
+        skipButton.addEventListener('click', () => {
+            video.currentTime = Number(skipButton.dataset.target || video.currentTime);
+        });
+    </script>
+</body>
+</html>

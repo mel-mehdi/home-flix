@@ -19,6 +19,7 @@ from db_service import DatabaseService
 from config import api_config, cache_config, server_config, pagination_config, get_embed_sources
 from utils import cache_manager, make_api_request, measure_time
 from anime_catalog import AnimeCatalog, TV_GENRES, MOVIE_GENRES, SORTS
+from emnex_api import EmnexAnimeClient, EmnexAnimeError
 from functools import lru_cache
 from typing import List, Dict, Any, Optional
 from urllib.parse import urlparse, quote
@@ -231,6 +232,12 @@ if not api_config.TMDB_ACCESS_TOKEN:
 else:
     # In the background so a slow or offline TMDB doesn't delay startup
     threading.Thread(target=_check_tmdb_token, daemon=True).start()
+
+if not api_config.EMNEX_ANIME_API_KEY:
+    logger.warning(
+        "EMNEX_ANIME_API_KEY is not set: EmnexAnime metadata and streaming routes "
+        "will return 503 until it is configured."
+    )
 
 # Initialize database on startup
 init_db()
@@ -537,6 +544,67 @@ anime_catalog = AnimeCatalog(
     backdrop_base=api_config.TMDB_BACKDROP_BASE_URL,
 )
 
+emnex_client = EmnexAnimeClient()
+
+
+def _emnex_error_response(exc: EmnexAnimeError):
+    logger.warning("EmnexAnime API error: %s", exc)
+    return jsonify({'error': str(exc)}), exc.status_code
+
+
+@app.route('/api/emnex/<path:endpoint>')
+def api_emnex_proxy(endpoint):
+    """Proxy allowlisted EmnexAnime metadata and streaming endpoints."""
+    endpoint = endpoint.strip('/')
+    allowed = (
+        'home', 'trending', 'popular', 'recent', 'seasonal', 'genres', 'schedule',
+        'genre/', 'anime/', 'search/', 'servers/', 'sources/',
+    )
+    if not endpoint or not endpoint.startswith(allowed):
+        return jsonify({'error': 'Unsupported EmnexAnime endpoint'}), 404
+
+    try:
+        payload = emnex_client.get(f"/api/{endpoint}", request.args.to_dict())
+        return jsonify(payload)
+    except EmnexAnimeError as exc:
+        return _emnex_error_response(exc)
+
+
+@app.route('/watch/emnex/<int:anilist_id>/<int:episode_number>')
+def watch_emnex_episode(anilist_id, episode_number):
+    """Resolve an EmnexAnime HLS source and render it with hls.js."""
+    track_type = request.args.get('type', 'sub')
+    if track_type not in ('sub', 'dub'):
+        track_type = 'sub'
+    provider = request.args.get('provider')
+
+    params = {'type': track_type}
+    if provider:
+        params['provider'] = provider
+
+    try:
+        source = emnex_client.get(
+            f"/api/sources/{anilist_id}/{episode_number}",
+            params,
+        )
+    except EmnexAnimeError as exc:
+        return _emnex_error_response(exc)
+
+    hls_url = source.get('hls')
+    if not hls_url:
+        return jsonify({'error': 'EmnexAnime did not return a playable HLS source'}), 502
+
+    return render_template(
+        'emnex_player.html',
+        hls_url=hls_url,
+        subtitles=source.get('subtitles') or [],
+        intro=source.get('intro') or {},
+        outro=source.get('outro') or {},
+        provider=source.get('provider') or 'EmnexAnime',
+        track_type=source.get('type') or track_type,
+        poster=source.get('image') or '',
+        title=f'Anime - Episode {episode_number}',
+    )
 
 @app.route('/anime')
 @measure_time
