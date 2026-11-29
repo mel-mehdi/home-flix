@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Not on this source - HOME FLIX</title>
+    <style>
+        html, body { margin: 0; height: 100%; background: #000; color: #fff;
+                     font: 15px/1.5 Inter, system-ui, sans-serif; }
+        body { display: grid; place-items: center; padding: 16px; box-sizing: border-box; text-align: center; }
+        p { max-width: 420px; margin: 0; }
+        .hint { margin-top: 8px; color: #aaa; font-size: 13px; }
+    </style>
+</head>
+<body>
+    <div>
+        <p>This episode isn't available on Source 1 (EmnexAnime).</p>
+        <p class="hint" id="hint">Pick another source from the Source menu at the top right.</p>
+    </div>
+    <script>
+        // Inside HomeFlix's player: mark this source as not working for this episode
+        // and move on to the next one, as the "not working?" button does
+        try {
+            if (window.parent !== window && typeof window.parent.reportSourceBroken === 'function') {
+                document.getElementById('hint').textContent = 'Trying the next source…';
+                window.parent.reportSourceBroken();
+            }
+        } catch (e) { /* opened on its own */ }
+    </script>
+</body>
+</html>

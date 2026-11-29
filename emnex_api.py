@@ -43,7 +43,8 @@ class EmnexAnimeClient:
         try:
             payload = response.json()
         except requests.exceptions.JSONDecodeError:
-            payload = {'error': response.text or 'Invalid JSON response'}
+            # e.g. a Cloudflare "502 Bad gateway" HTML page: keep only the status, not the page
+            payload = {'error': f'EmnexAnime returned HTTP {response.status_code} without JSON'}
 
         if not response.ok:
             message = payload.get('error') if isinstance(payload, dict) else 'EmnexAnime request failed'

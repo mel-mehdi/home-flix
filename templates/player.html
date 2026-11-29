@@ -130,7 +130,7 @@
                                     <span class="source-tag source-tag-playing">Playing</span>
                                     <span class="source-tag source-tag-themed" hidden>Netflix style</span>
                                 </span>
-                                <span class="source-domain">{{ source.split('/')[2] }}</span>
+                                <span class="source-domain">{{ 'HomeFlix anime player' if source.startswith('/') else source.split('/')[2] }}</span>
                             </span>
                             <span class="source-status" data-status="unknown">
                                 <span class="status-dot"></span>
@@ -176,7 +176,8 @@
         const season = {% if season is defined and season is not none %}{{ season|int }}{% else %}null{% endif %};
         const episode = {% if episode is defined and episode is not none %}{{ episode|int }}{% else %}null{% endif %};
         const seriesTitle = {{ (series_title or title)|tojson }};
-        const embedSources = {{ (embed_sources or [])|tojson }};
+        // HomeFlix's own anime player is given as a same-site path (/watch/emnex/...)
+        const embedSources = {{ (embed_sources or [])|tojson }}.map(src => new URL(src, location.href).href);
 
         // Hosts allowed to send us player events: the hosts of our own sources
         const sourceHosts = embedSources
