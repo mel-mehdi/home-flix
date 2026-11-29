@@ -653,13 +653,22 @@ def watch_emnex_episode(anilist_id, episode_number):
     if provider:
         params['provider'] = provider
 
+    path = f"/api/sources/{anilist_id}/{episode_number}"
     try:
-        source = emnex_client.get(
-            f"/api/sources/{anilist_id}/{episode_number}",
-            params,
-        )
+        source = emnex_client.get(path, params)
+        if not source.get('hls'):
+            raise EmnexAnimeError('EmnexAnime did not return a playable HLS source')
     except EmnexAnimeError as exc:
-        return _emnex_error_response(exc)
+        if params == {'type': 'sub'}:
+            return _emnex_error_response(exc)
+        # A server or dub this episode doesn't have (often a choice saved on another
+        # episode): fall back to the default subbed stream
+        logger.info("EmnexAnime %s %s failed (%s); using the default stream", path, params, exc)
+        try:
+            source = emnex_client.get(path, {'type': 'sub'})
+        except EmnexAnimeError as exc2:
+            return _emnex_error_response(exc2)
+        track_type = 'sub'
 
     hls_url = source.get('hls')
     if not hls_url:
@@ -675,6 +684,9 @@ def watch_emnex_episode(anilist_id, episode_number):
         track_type=source.get('type') or track_type,
         poster=source.get('image') or '',
         title=f'Anime - Episode {episode_number}',
+        # The settings menu lists this episode's servers (/api/emnex/servers/...)
+        anilist_id=anilist_id,
+        episode_number=episode_number,
     )
 
 
