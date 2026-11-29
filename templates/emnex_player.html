@@ -4,53 +4,92 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ title }} - HOME FLIX</title>
-    <link rel="stylesheet" href="/css/player.css?v={{ asset_version }}">
     <style>
-        .emnex-player { width: 100%; height: 100vh; background: #000; display: grid; place-items: center; }
-        .emnex-player video { width: 100%; height: 100%; object-fit: contain; }
-        .emnex-meta { position: fixed; z-index: 20; left: 16px; top: 82px; color: white;
-                      background: rgba(0,0,0,.72); border-radius: 8px; padding: 8px 12px; }
-        .emnex-skip { position: fixed; z-index: 20; right: 24px; bottom: 124px; display: none;
-                      border: 0; border-radius: 6px; padding: 10px 14px; cursor: pointer;
-                      background: #fff; color: #111; font-weight: 700; }
+        * { box-sizing: border-box; }
+        html, body { margin: 0; height: 100%; overflow: hidden; background: #000;
+                     font: 14px/1.4 Inter, system-ui, sans-serif; color: #fff; }
+        body.idle { cursor: none; }
 
-        /* Subtitle and quality buttons at the top right, just under HomeFlix's top bar
-           (title and Source button), which covers the first ~70px of this frame */
-        .emnex-tools { position: fixed; z-index: 30; right: 16px; top: 76px; display: flex; gap: 8px;
-                       transition: opacity .2s; }
-        .emnex-tools.idle { opacity: 0; pointer-events: none; }
-        .emnex-tool { width: 44px; height: 44px; display: grid; place-items: center; border: 0;
-                      border-radius: 50%; cursor: pointer; color: #fff; background: rgba(0,0,0,.72); }
-        .emnex-tool:hover, .emnex-tool[aria-expanded="true"] { background: #e50914; }
-        .emnex-tool svg { width: 24px; height: 24px; }
+        .stage { position: fixed; inset: 0; display: grid; place-items: center; }
+        .stage video { width: 100%; height: 100%; object-fit: contain; }
 
-        .emnex-panel { position: fixed; z-index: 30; right: 16px; top: 128px; width: 300px;
-                       max-width: calc(100vw - 32px); max-height: calc(100vh - 148px); overflow-y: auto;
-                       padding: 14px 16px; border-radius: 10px; color: #fff; background: rgba(20,20,20,.96);
-                       font: 14px/1.4 Inter, system-ui, sans-serif; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
-        .emnex-panel[hidden] { display: none; }
-        .emnex-panel h2 { margin: 0 0 10px; font-size: 16px; }
-        .emnex-group { margin-bottom: 12px; }
-        .emnex-group:last-child { margin-bottom: 0; }
-        .emnex-label { margin-bottom: 6px; color: #b3b3b3; font-size: 12px; text-transform: uppercase;
-                       letter-spacing: .04em; }
-        .emnex-options { display: flex; flex-wrap: wrap; gap: 6px; }
-        .emnex-option { border: 1px solid #444; border-radius: 6px; padding: 6px 10px; cursor: pointer;
-                        color: #fff; background: transparent; font: inherit; }
-        .emnex-option:hover { border-color: #888; }
-        .emnex-option[aria-pressed="true"] { border-color: #e50914; background: #e50914; }
-        .emnex-option:disabled { cursor: default; }
-        .emnex-option:disabled:not([aria-pressed="true"]) { opacity: .5; }
-        .emnex-swatch { display: inline-block; width: 12px; height: 12px; margin-right: 6px;
-                        border-radius: 50%; vertical-align: -1px; border: 1px solid #fff4; }
-        .emnex-note { margin: 0; color: #b3b3b3; font-size: 12px; }
+        .spinner { position: fixed; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px;
+                   border: 4px solid rgba(255,255,255,.25); border-top-color: #e50914; border-radius: 50%;
+                   animation: spin .8s linear infinite; pointer-events: none; }
+        .spinner[hidden] { display: none; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .message { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 12px 16px;
+                   border-radius: 8px; background: rgba(0,0,0,.8); text-align: center; }
+        .message[hidden] { display: none; }
+
+        .skip { position: fixed; z-index: 20; right: 24px; bottom: 96px; display: none; border: 0;
+                border-radius: 6px; padding: 10px 14px; cursor: pointer; background: #fff; color: #111;
+                font: 700 14px Inter, system-ui, sans-serif; }
+
+        /* ---- Control bar ---- */
+        .controls { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; padding: 28px 16px 10px;
+                    background: linear-gradient(transparent, rgba(0,0,0,.85)); transition: opacity .25s; }
+        body.idle .controls { opacity: 0; pointer-events: none; }
+        .seek-row { position: relative; display: flex; align-items: center; height: 18px; }
+        .seek { -webkit-appearance: none; appearance: none; width: 100%; height: 4px; margin: 0; border-radius: 2px;
+                cursor: pointer; outline: none; background: rgba(255,255,255,.25); transition: height .1s; }
+        .seek:hover, .seek:focus-visible { height: 6px; }
+        .seek::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+                                      background: #e50914; border: 0; }
+        .seek::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #e50914; border: 0; }
+        .seek-tip { position: absolute; bottom: 22px; padding: 3px 6px; border-radius: 4px; transform: translateX(-50%);
+                    background: rgba(0,0,0,.85); font-size: 12px; pointer-events: none; }
+        .seek-tip[hidden] { display: none; }
+
+        .bar { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+        .bar .spacer { flex: 1; }
+        .ctl { width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
+               cursor: pointer; color: #fff; background: transparent; }
+        .ctl:hover, .ctl[aria-expanded="true"] { background: rgba(255,255,255,.15); }
+        .ctl:focus-visible { outline: 2px solid #fff; }
+        .ctl svg { width: 26px; height: 26px; }
+        .time { margin-left: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .volume { display: flex; align-items: center; }
+        .volume input { width: 0; opacity: 0; transition: width .15s, opacity .15s; accent-color: #e50914; cursor: pointer; }
+        .volume:hover input, .volume input:focus-visible { width: 80px; opacity: 1; margin-right: 6px; }
+
+        /* ---- ⋮ menu ---- */
+        .menu { position: fixed; z-index: 40; right: 12px; bottom: 74px; width: 320px; max-width: calc(100vw - 24px);
+                max-height: calc(100vh - 100px); overflow-y: auto; padding: 8px 0; border-radius: 10px;
+                background: rgba(28,28,28,.97); box-shadow: 0 8px 30px rgba(0,0,0,.6); }
+        .menu[hidden], .menu-page[hidden] { display: none; }
+        .menu-item { display: flex; align-items: center; gap: 14px; width: 100%; padding: 10px 16px; border: 0;
+                     cursor: pointer; color: #fff; background: transparent; font: inherit; text-align: left; }
+        .menu-item:hover, .menu-item:focus-visible { background: rgba(255,255,255,.1); outline: none; }
+        .menu-item:disabled { cursor: default; opacity: .5; }
+        .menu-item svg { width: 24px; height: 24px; flex: none; }
+        .menu-item .text { flex: 1; min-width: 0; }
+        .menu-item .value { display: block; color: #aaa; font-size: 12px; white-space: nowrap; overflow: hidden;
+                            text-overflow: ellipsis; }
+        .menu-item .chevron { width: 20px; height: 20px; color: #aaa; }
+        .menu-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px 8px; margin-bottom: 6px;
+                     border-bottom: 1px solid rgba(255,255,255,.12); font-weight: 700; }
+        .menu-head .ctl { width: 34px; height: 34px; }
+        .menu-head .ctl svg { width: 22px; height: 22px; }
+        /* A selected choice keeps full brightness even when it is the only one */
+        .menu-item[aria-checked="true"]:disabled { opacity: 1; }
+        .swatch { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border-radius: 50%;
+                  vertical-align: -1px; border: 1px solid #fff4; }
+        .note { margin: 4px 16px 6px; color: #aaa; font-size: 12px; }
+        .check { visibility: hidden; }
+        .menu-item[aria-checked="true"] .check { visibility: visible; }
+
+        @media (max-width: 560px) {
+            .controls { padding: 24px 8px 6px; }
+            .ctl { width: 36px; height: 36px; }
+            .volume input { display: none; }
+        }
     </style>
     <style id="cueStyle"></style>
 </head>
 <body>
-    <div class="emnex-meta">{{ provider }} · {{ track_type|upper }}</div>
-    <div class="emnex-player">
-        <video id="video" controls autoplay crossorigin="anonymous"{% if poster %} poster="{{ poster }}"{% endif %}>
+    <div class="stage">
+        <video id="video" autoplay playsinline crossorigin="anonymous"{% if poster %} poster="{{ poster }}"{% endif %}>
             {# Arabic is the default when the episode has it; otherwise the API's own default #}
             {% set has_arabic = subtitles|selectattr('lang', 'equalto', 'Arabic')|list|length > 0 %}
             {% for subtitle in subtitles %}
@@ -63,34 +102,69 @@
             {% endfor %}
         </video>
     </div>
-    <button id="skipButton" class="emnex-skip" type="button">Skip</button>
+    <div class="spinner" id="spinner"></div>
+    <div class="message" id="message" hidden></div>
+    <button id="skipButton" class="skip" type="button">Skip</button>
 
-    <div class="emnex-tools" id="tools">
-        <button class="emnex-tool" id="subsButton" type="button" aria-label="Subtitle settings"
-                aria-controls="subsPanel" aria-expanded="false" title="Subtitles">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1z"/></svg>
-        </button>
-        <button class="emnex-tool" id="qualityButton" type="button" aria-label="Quality and server"
-                aria-controls="qualityPanel" aria-expanded="false" title="Quality">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94a7.4 7.4 0 0 0 .06-.94 7.4 7.4 0 0 0-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.63l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7 7 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.49-.42h-3.84a.5.5 0 0 0-.49.42l-.36 2.54a7 7 0 0 0-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.85a.5.5 0 0 0 .12.63l2.03 1.58a7.4 7.4 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.63l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.5.38 1.05.7 1.63.94l.36 2.54a.5.5 0 0 0 .49.42h3.84a.5.5 0 0 0 .49-.42l.36-2.54a7 7 0 0 0 1.63-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.63l-2.03-1.58zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
-        </button>
+    <div class="controls" id="controls">
+        <div class="seek-row">
+            <input class="seek" id="seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Seek">
+            <span class="seek-tip" id="seekTip" hidden></span>
+        </div>
+        <div class="bar">
+            <button class="ctl" id="playButton" type="button" aria-label="Play">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" fill="currentColor" d="M8 5v14l11-7z"/></svg>
+            </button>
+            <div class="volume">
+                <button class="ctl" id="muteButton" type="button" aria-label="Mute">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path id="volumeIcon" fill="currentColor" d=""/></svg>
+                </button>
+                <input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Volume">
+            </div>
+            <span class="time" id="time">0:00 / 0:00</span>
+            <span class="spacer"></span>
+            <button class="ctl" id="menuButton" type="button" aria-label="Settings" aria-haspopup="true"
+                    aria-controls="menu" aria-expanded="false" title="Settings">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+            </button>
+            <button class="ctl" id="fullscreenButton" type="button" aria-label="Fullscreen" title="Fullscreen (F)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path id="fullscreenIcon" fill="currentColor" d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+            </button>
+        </div>
     </div>
 
-    <section class="emnex-panel" id="subsPanel" hidden aria-label="Subtitle settings">
-        <h2>Subtitles</h2>
-        <div class="emnex-group"><div class="emnex-label">Language</div><div class="emnex-options" id="langOptions"></div></div>
-        <div class="emnex-group"><div class="emnex-label">Size</div><div class="emnex-options" data-setting="size"></div></div>
-        <div class="emnex-group"><div class="emnex-label">Color</div><div class="emnex-options" data-setting="color"></div></div>
-        <div class="emnex-group"><div class="emnex-label">Background</div><div class="emnex-options" data-setting="background"></div></div>
-        <div class="emnex-group"><div class="emnex-label">Position</div><div class="emnex-options" data-setting="position"></div></div>
-    </section>
+    <div class="menu" id="menu" hidden role="dialog" aria-label="Settings">
+        <div class="menu-page" data-page="main">
+            <button class="menu-item" type="button" data-open="quality">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-8 12H9.5v-2h-2v2H6V9h1.5v2.5h2V9H11v6zm2-6h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4V9zm1.5 4.5h2v-3h-2v3z"/></svg>
+                <span class="text">Quality<span class="value" id="qualityValue"></span></span>
+                <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+            </button>
+            <button class="menu-item" type="button" data-open="subtitles">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1z"/></svg>
+                <span class="text">Subtitles<span class="value" id="subtitlesValue"></span></span>
+                <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+            </button>
+            <button class="menu-item" type="button" data-open="speed">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z"/></svg>
+                <span class="text">Playback speed<span class="value" id="speedValue">Normal</span></span>
+                <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+            </button>
+            <button class="menu-item" type="button" id="pipButton">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z"/></svg>
+                <span class="text">Picture in picture</span>
+            </button>
+        </div>
 
-    <section class="emnex-panel" id="qualityPanel" hidden aria-label="Quality and server">
-        <h2>Quality</h2>
-        <div class="emnex-group"><div class="emnex-label">Quality</div><div class="emnex-options" id="levelOptions"></div></div>
-        <div class="emnex-group"><div class="emnex-label">Server</div><div class="emnex-options" id="serverOptions"></div></div>
-        <div class="emnex-group"><div class="emnex-label">Audio</div><div class="emnex-options" id="audioOptions"></div></div>
-    </section>
+        {# Every other page is built by the script: a back arrow, a title and a list #}
+        <div class="menu-page" data-page="sub" hidden>
+            <div class="menu-head">
+                <button class="ctl" type="button" id="menuBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg></button>
+                <span id="menuTitle"></span>
+            </div>
+            <div id="menuList" role="menu"></div>
+        </div>
+    </div>
 
     <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
     <script>
@@ -104,6 +178,11 @@
         const video = document.getElementById('video');
         const skipButton = document.getElementById('skipButton');
         const pageParams = new URLSearchParams(location.search);
+        const $ = id => document.getElementById(id);
+
+        // Inside HomeFlix's player (same site), fullscreen and focus belong to that page
+        let host = null;
+        try { if (window.parent !== window && window.parent.document) host = window.parent; } catch (e) { host = null; }
 
         // ---- Saved choices (this browser only) ------------------------------------
         function loadSetting(key, fallback) {
@@ -114,9 +193,11 @@
         }
         const SUBS_KEY = 'homeflix:anime-subtitles';
         const STREAM_KEY = 'homeflix:anime-stream';
+        const VOLUME_KEY = 'homeflix:anime-volume';
         // lang: a track label, 'off', or null for the page's default (Arabic when available)
         const subs = loadSetting(SUBS_KEY, { lang: null, size: 'm', color: 'white', background: 'shadow', position: 'bottom' });
         const stream = loadSetting(STREAM_KEY, { height: 'auto', provider: null, type: null });
+        const sound = loadSetting(VOLUME_KEY, { volume: 1, muted: false });
 
         // A server or audio picked earlier: reopen this episode with it, keeping the position
         if (anilistId && !pageParams.has('provider') && !pageParams.has('type')
@@ -127,7 +208,127 @@
             location.replace(`${location.pathname}?${next}`);
         }
 
-        // ---- Subtitle look ----------------------------------------------------------
+        // ---- Small helpers ------------------------------------------------------------
+        function formatTime(seconds) {
+            if (!Number.isFinite(seconds)) return '0:00';
+            const s = Math.floor(seconds % 60), m = Math.floor(seconds / 60) % 60, h = Math.floor(seconds / 3600);
+            return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+        }
+
+        // ---- Play, seek, time, volume -----------------------------------------------------
+        const ICONS = {
+            play: 'M8 5v14l11-7z',
+            pause: 'M6 19h4V5H6v14zm8-14v14h4V5h-4z',
+            volume: 'M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z',
+            muted: 'M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z',
+            fullscreen: 'M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z',
+            exitFullscreen: 'M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z',
+        };
+
+        function togglePlay() {
+            if (video.paused || video.ended) video.play().catch(() => {}); else video.pause();
+        }
+        function updatePlayButton() {
+            $('playIcon').setAttribute('d', video.paused ? ICONS.play : ICONS.pause);
+            $('playButton').setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
+        }
+        ['play', 'pause', 'ended'].forEach(e => video.addEventListener(e, updatePlayButton));
+        $('playButton').addEventListener('click', togglePlay);
+
+        const seek = $('seek');
+        let seeking = false;
+        function updateProgress() {
+            const duration = video.duration || 0;
+            const played = duration ? (video.currentTime / duration) * 100 : 0;
+            let buffered = played;
+            for (let i = 0; i < video.buffered.length; i++) {
+                if (video.buffered.start(i) <= video.currentTime && video.buffered.end(i) >= video.currentTime) {
+                    buffered = (video.buffered.end(i) / duration) * 100;
+                }
+            }
+            if (!seeking) seek.value = String(Math.round(played * 10));
+            const shown = seeking ? Number(seek.value) / 10 : played;
+            seek.style.background = `linear-gradient(to right, #e50914 0 ${shown}%, rgba(255,255,255,.5) ${shown}% ${Math.max(buffered, shown)}%, rgba(255,255,255,.25) ${Math.max(buffered, shown)}% 100%)`;
+            $('time').textContent = `${formatTime(seeking ? (Number(seek.value) / 1000) * duration : video.currentTime)} / ${formatTime(duration)}`;
+        }
+        ['timeupdate', 'progress', 'durationchange', 'loadedmetadata'].forEach(e => video.addEventListener(e, updateProgress));
+        seek.addEventListener('input', () => { seeking = true; updateProgress(); });
+        seek.addEventListener('change', () => {
+            if (video.duration) video.currentTime = (Number(seek.value) / 1000) * video.duration;
+            seeking = false;
+        });
+        seek.addEventListener('mousemove', (e) => {
+            if (!video.duration) return;
+            const rect = seek.getBoundingClientRect();
+            const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+            const tip = $('seekTip');
+            tip.textContent = formatTime(ratio * video.duration);
+            tip.style.left = `${Math.min(rect.width - 24, Math.max(24, e.clientX - rect.left))}px`;
+            tip.hidden = false;
+        });
+        seek.addEventListener('mouseleave', () => { $('seekTip').hidden = true; });
+        function skipBy(seconds) {
+            if (video.duration) video.currentTime = Math.min(video.duration, Math.max(0, video.currentTime + seconds));
+        }
+
+        const volume = $('volume');
+        function updateVolume() {
+            const silent = video.muted || video.volume === 0;
+            $('volumeIcon').setAttribute('d', silent ? ICONS.muted : ICONS.volume);
+            $('muteButton').setAttribute('aria-label', silent ? 'Unmute' : 'Mute');
+            volume.value = String(video.muted ? 0 : video.volume);
+            saveSetting(VOLUME_KEY, { volume: video.volume, muted: video.muted });
+        }
+        video.volume = Math.min(1, Math.max(0, Number(sound.volume) || 1));
+        video.muted = Boolean(sound.muted);
+        video.addEventListener('volumechange', updateVolume);
+        volume.addEventListener('input', () => {
+            video.volume = Number(volume.value);
+            video.muted = video.volume === 0;
+        });
+        $('muteButton').addEventListener('click', () => {
+            if (video.muted && video.volume === 0) video.volume = 0.5;
+            video.muted = !video.muted;
+        });
+        function changeVolume(step) {
+            video.muted = false;
+            video.volume = Math.min(1, Math.max(0, Math.round((video.volume + step) * 100) / 100));
+        }
+        updateVolume();
+        updatePlayButton();
+
+        // ---- Fullscreen: HomeFlix's player when embedded, so its top bar stays ------------
+        function fullscreenDocument() { return host ? host.document : document; }
+        function toggleFullscreen() {
+            if (host && typeof host.toggleFullscreen === 'function') { host.toggleFullscreen(); return; }
+            if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+            else document.documentElement.requestFullscreen().catch(() => {});
+        }
+        function updateFullscreenButton() {
+            const on = Boolean(fullscreenDocument().fullscreenElement);
+            $('fullscreenIcon').setAttribute('d', on ? ICONS.exitFullscreen : ICONS.fullscreen);
+            $('fullscreenButton').setAttribute('aria-label', on ? 'Exit fullscreen' : 'Fullscreen');
+        }
+        fullscreenDocument().addEventListener('fullscreenchange', updateFullscreenButton);
+        $('fullscreenButton').addEventListener('click', toggleFullscreen);
+
+        // A click on the video plays/pauses; a double-click toggles fullscreen and leaves
+        // playback as it was. When both clicks reach this page, the second undoes the first.
+        // In HomeFlix's player the second click is often caught by that page instead (it
+        // makes the video fullscreen), so the first click is undone when fullscreen changes.
+        let clickToggledAt = 0;
+        video.addEventListener('click', () => {
+            if (!$('menu').hidden) { closeMenu(); return; }
+            togglePlay();
+            const now = Date.now();
+            clickToggledAt = now - clickToggledAt < 400 ? 0 : now;
+        });
+        video.addEventListener('dblclick', toggleFullscreen);
+        fullscreenDocument().addEventListener('fullscreenchange', () => {
+            if (Date.now() - clickToggledAt < 700) { togglePlay(); clickToggledAt = 0; }
+        });
+
+        // ---- Subtitle look ----------------------------------------------------------------
         const SIZES = { s: ['Small', '3.2vh'], m: ['Medium', '4.2vh'], l: ['Large', '5.4vh'], xl: ['Extra large', '6.8vh'] };
         const COLORS = { white: ['White', '#ffffff'], yellow: ['Yellow', '#ffe14d'], cyan: ['Cyan', '#5ee7ff'], green: ['Green', '#7dff7a'] };
         const BACKGROUNDS = { none: 'None', shadow: 'Outline', box: 'Dark box' };
@@ -137,7 +338,7 @@
             const shadow = '0 0 3px #000, 0 0 3px #000, 1px 1px 2px #000';
             const background = subs.background === 'box' ? 'rgba(0,0,0,.78)' : 'transparent';
             const textShadow = subs.background === 'none' ? 'none' : shadow;
-            document.getElementById('cueStyle').textContent =
+            $('cueStyle').textContent =
                 `video::cue { font-size: ${SIZES[subs.size][1]}; color: ${COLORS[subs.color][1]};` +
                 ` background-color: ${background}; text-shadow: ${textShadow}; }`;
         }
@@ -169,116 +370,48 @@
                 el.track.mode = el.track === chosen ? 'showing' : (el.readyState > 0 ? 'hidden' : 'disabled');
             });
             applyCuePosition();
-            renderSubtitleOptions();
+            refreshMenu();
         }
         video.addEventListener('loadedmetadata', showSubtitle, { once: true });
 
-        // ---- Menus --------------------------------------------------------------------
-        function optionButton(label, pressed, onClick, swatch) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'emnex-option';
-            button.setAttribute('aria-pressed', String(pressed));
-            if (swatch) {
-                const dot = document.createElement('span');
-                dot.className = 'emnex-swatch';
-                dot.style.background = swatch;
-                button.append(dot);
-            }
-            button.append(label);
-            if (onClick) button.addEventListener('click', onClick); else button.disabled = true;
-            return button;
-        }
-
-        function renderSubtitleOptions() {
-            const langs = document.getElementById('langOptions');
-            const showing = [...video.textTracks].find(t => t.mode === 'showing');
-            langs.replaceChildren(optionButton('Off', !showing, () => setSubs({ lang: 'off' })));
-            for (const track of video.textTracks) {
-                langs.append(optionButton(track.label, track === showing, () => setSubs({ lang: track.label })));
-            }
-            if (!video.textTracks.length) {
-                const note = document.createElement('p');
-                note.className = 'emnex-note';
-                note.textContent = 'This episode has no subtitles on this server.';
-                langs.replaceChildren(note);
-            }
-            const lists = {
-                size: Object.entries(SIZES).map(([k, v]) => [k, v[0]]),
-                color: Object.entries(COLORS).map(([k, v]) => [k, v[0], v[1]]),
-                background: Object.entries(BACKGROUNDS),
-                position: Object.entries(POSITIONS).map(([k, v]) => [k, v[0]]),
-            };
-            for (const [setting, entries] of Object.entries(lists)) {
-                document.querySelector(`[data-setting="${setting}"]`).replaceChildren(...entries.map(([key, label, swatch]) =>
-                    optionButton(label, subs[setting] === key, () => setSubs({ [setting]: key }), swatch)));
-            }
-        }
-
+        let lastLanguage = null;  // for C (subtitles on/off)
         function setSubs(change) {
+            const showing = [...video.textTracks].find(t => t.mode === 'showing');
+            if (showing && change.lang === 'off') lastLanguage = showing.label;
             Object.assign(subs, change);
             saveSetting(SUBS_KEY, subs);
             applyCueStyle();
             showSubtitle();
         }
-
-        let hls = null;
-        function renderQualityOptions() {
-            const levels = document.getElementById('levelOptions');
-            if (hls && hls.levels.length) {
-                const byHeight = [...new Set(hls.levels.map(l => l.height).filter(Boolean))].sort((a, b) => b - a);
-                const playing = hls.levels[hls.currentLevel]?.height;
-                const auto = hls.autoLevelEnabled;
-                const buttons = [];
-                if (byHeight.length > 1) {
-                    buttons.push(optionButton(auto && playing ? `Auto (${playing}p)` : 'Auto', auto, () => setQuality('auto')));
-                }
-                for (const height of byHeight) {
-                    buttons.push(optionButton(`${height}p`, byHeight.length === 1 || (!auto && playing === height),
-                        byHeight.length > 1 ? () => setQuality(height) : null));
-                }
-                levels.replaceChildren(...buttons);
-                if (byHeight.length === 1) {
-                    const note = document.createElement('p');
-                    note.className = 'emnex-note';
-                    note.textContent = 'This server has one quality. Try the other server for a different one.';
-                    levels.append(note);
-                }
-            } else {
-                levels.replaceChildren(optionButton('Auto', true, null));
-            }
+        function toggleSubtitles() {
+            const showing = [...video.textTracks].find(t => t.mode === 'showing');
+            setSubs({ lang: showing ? 'off' : (lastLanguage || null) });
         }
 
+        // ---- Quality, server and audio ----------------------------------------------------
+        let hls = null;
+        function audioLabel(type) { return type === 'dub' ? 'English (dub)' : 'Japanese (sub)'; }
+        function levelHeights() {
+            return hls ? [...new Set(hls.levels.map(l => l.height).filter(Boolean))].sort((a, b) => b - a) : [];
+        }
+        function levelValue() {
+            const playing = hls && hls.levels[hls.currentLevel]?.height;
+            if (!playing) return 'Auto';
+            return hls.autoLevelEnabled && levelHeights().length > 1 ? `Auto (${playing}p)` : `${playing}p`;
+        }
         function setQuality(height) {
             stream.height = height;
             saveSetting(STREAM_KEY, stream);
             applyQuality();
-            renderQualityOptions();
+            refreshMenu();
         }
         function applyQuality() {
             if (!hls || !hls.levels.length) return;
-            const index = stream.height === 'auto' ? -1 : hls.levels.findIndex(l => l.height === stream.height);
-            hls.currentLevel = index;  // -1 = automatic
+            hls.currentLevel = stream.height === 'auto' ? -1 : hls.levels.findIndex(l => l.height === stream.height);
         }
 
         // Servers and audio come from EmnexAnime; changing one reopens the episode at the same second
         let servers = [];
-        function renderServerOptions() {
-            const serverBox = document.getElementById('serverOptions');
-            const audioBox = document.getElementById('audioOptions');
-            if (!servers.length) {
-                serverBox.replaceChildren(optionButton(currentProvider, true, null));
-                audioBox.replaceChildren(optionButton(currentType === 'dub' ? 'English (dub)' : 'Japanese (sub)', true, null));
-                return;
-            }
-            const providers = [...new Set(servers.map(s => s.provider))];
-            serverBox.replaceChildren(...providers.map(p => optionButton(p, p === currentProvider,
-                p === currentProvider ? null : () => switchStream({ provider: p }))));
-            const types = servers.filter(s => s.provider === currentProvider).map(s => s.type);
-            audioBox.replaceChildren(...['sub', 'dub'].filter(t => types.includes(t)).map(t =>
-                optionButton(t === 'dub' ? 'English (dub)' : 'Japanese (sub)', t === currentType,
-                    t === currentType ? null : () => switchStream({ type: t }))));
-        }
         function switchStream(change) {
             const next = { provider: currentProvider, type: currentType, ...change };
             stream.provider = next.provider;
@@ -293,44 +426,219 @@
         if (anilistId && episodeNumber) {
             fetch(`/api/emnex/servers/${anilistId}/${episodeNumber}`)
                 .then(r => (r.ok ? r.json() : { servers: [] }))
-                .then(data => { servers = data.servers || []; renderServerOptions(); })
-                .catch(() => renderServerOptions());
+                .then(data => { servers = data.servers || []; refreshMenu(); })
+                .catch(() => {});
         }
 
-        // Open/close the panels; tools fade out while the video plays untouched
-        function togglePanel(name) {
-            for (const [panelId, buttonId] of [['subsPanel', 'subsButton'], ['qualityPanel', 'qualityButton']]) {
-                const open = panelId === name && document.getElementById(panelId).hidden;
-                document.getElementById(panelId).hidden = !open;
-                document.getElementById(buttonId).setAttribute('aria-expanded', String(open));
+        // ---- Playback speed and picture in picture ----------------------------------------
+        const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+        function speedLabel(rate) { return rate === 1 ? 'Normal' : `${rate}x`; }
+        video.addEventListener('ratechange', () => refreshMenu());
+
+        const pipButton = $('pipButton');
+        if (!document.pictureInPictureEnabled || video.disablePictureInPicture) pipButton.disabled = true;
+        pipButton.addEventListener('click', async () => {
+            closeMenu();
+            try {
+                if (document.pictureInPictureElement) await document.exitPictureInPicture();
+                else await video.requestPictureInPicture();
+            } catch (e) { console.warn('Picture in picture unavailable:', e); }
+        });
+
+        // ---- ⋮ menu --------------------------------------------------------------------------
+        // Each page below the main one is a list: rows that open another page (with the
+        // current value under the name), or choices with a check mark that go back up.
+        function showingTrack() { return [...video.textTracks].find(t => t.mode === 'showing') || null; }
+        const PAGES = {
+            quality: () => ({ title: 'Quality', back: 'main', rows: [
+                { label: 'Quality', value: levelValue(), open: 'level' },
+                { label: 'Server', value: currentProvider, open: 'server' },
+                { label: 'Audio', value: audioLabel(currentType), open: 'audio' },
+            ] }),
+            level: () => {
+                const heights = levelHeights();
+                const auto = !hls || hls.autoLevelEnabled;
+                const playing = hls && hls.levels[hls.currentLevel]?.height;
+                const choices = heights.map(h => ({ label: `${h}p`, checked: heights.length === 1 || (!auto && playing === h),
+                                                    pick: heights.length > 1 ? () => setQuality(h) : null }));
+                if (heights.length !== 1) {
+                    choices.unshift({ label: playing && auto ? `Auto (${playing}p)` : 'Auto', checked: auto, pick: () => setQuality('auto') });
+                }
+                return { title: 'Quality', back: 'quality', choices,
+                         note: heights.length === 1 ? 'This server has one quality. Try the other server for a different one.' : '' };
+            },
+            server: () => {
+                const providers = servers.length ? [...new Set(servers.map(s => s.provider))] : [currentProvider];
+                return { title: 'Server', back: 'quality', choices: providers.map(p => ({ label: p, checked: p === currentProvider,
+                         pick: p === currentProvider ? null : () => switchStream({ provider: p }) })) };
+            },
+            audio: () => {
+                const types = servers.length ? servers.filter(s => s.provider === currentProvider).map(s => s.type) : [currentType];
+                return { title: 'Audio', back: 'quality', choices: ['sub', 'dub'].filter(t => types.includes(t)).map(t => ({
+                         label: audioLabel(t), checked: t === currentType,
+                         pick: t === currentType ? null : () => switchStream({ type: t }) })) };
+            },
+            subtitles: () => ({ title: 'Subtitles', back: 'main', rows: [
+                { label: 'Language', value: showingTrack()?.label || 'Off', open: 'language' },
+                { label: 'Size', value: SIZES[subs.size][0], open: 'size' },
+                { label: 'Color', value: COLORS[subs.color][0], open: 'color' },
+                { label: 'Background', value: BACKGROUNDS[subs.background], open: 'background' },
+                { label: 'Position', value: POSITIONS[subs.position][0], open: 'position' },
+            ] }),
+            language: () => {
+                const showing = showingTrack();
+                const tracks = [...video.textTracks];
+                return { title: 'Language', back: 'subtitles',
+                         choices: tracks.length ? [{ label: 'Off', checked: !showing, pick: () => setSubs({ lang: 'off' }) },
+                             ...tracks.map(t => ({ label: t.label, checked: t === showing, pick: () => setSubs({ lang: t.label }) }))] : [],
+                         note: tracks.length ? '' : 'This episode has no subtitles on this server.' };
+            },
+            size: () => styleChoices('Size', 'size', Object.entries(SIZES).map(([k, v]) => [k, v[0]])),
+            color: () => styleChoices('Color', 'color', Object.entries(COLORS).map(([k, v]) => [k, v[0], v[1]])),
+            background: () => styleChoices('Background', 'background', Object.entries(BACKGROUNDS)),
+            position: () => styleChoices('Position', 'position', Object.entries(POSITIONS).map(([k, v]) => [k, v[0]])),
+            speed: () => ({ title: 'Playback speed', back: 'main', choices: SPEEDS.map(rate => ({
+                label: speedLabel(rate), checked: video.playbackRate === rate, pick: () => { video.playbackRate = rate; } })) }),
+        };
+        function styleChoices(title, setting, entries) {
+            return { title, back: 'subtitles', choices: entries.map(([key, label, swatch]) => ({
+                label, swatch, checked: subs[setting] === key, pick: () => setSubs({ [setting]: key }) })) };
+        }
+
+        const CHEVRON = '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>';
+        const CHECK = '<svg class="check" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
+        function menuItem(label, value) {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'menu-item';
+            const text = document.createElement('span');
+            text.className = 'text';
+            text.textContent = label;
+            if (value) {
+                const sub = document.createElement('span');
+                sub.className = 'value';
+                sub.textContent = value;
+                text.append(sub);
             }
-            if (name === 'subsPanel') renderSubtitleOptions();
-            if (name === 'qualityPanel') { renderQualityOptions(); renderServerOptions(); }
-            wakeTools();
+            item.append(text);
+            return item;
         }
-        document.getElementById('subsButton').addEventListener('click', () => togglePanel('subsPanel'));
-        document.getElementById('qualityButton').addEventListener('click', () => togglePanel('qualityPanel'));
-        video.addEventListener('click', () => togglePanel(null));
 
-        const tools = document.getElementById('tools');
-        let idleTimer;
-        function panelOpen() {
-            return !document.getElementById('subsPanel').hidden || !document.getElementById('qualityPanel').hidden;
+        const menu = $('menu');
+        let currentPage = 'main';
+        let backPage = 'main';
+        function showPage(name, moveFocus = true) {
+            currentPage = name;
+            const isMain = name === 'main';
+            menu.querySelector('[data-page="main"]').hidden = !isMain;
+            menu.querySelector('[data-page="sub"]').hidden = isMain;
+            if (isMain) {
+                $('qualityValue').textContent = `${levelValue()} · ${currentProvider} · ${currentType === 'dub' ? 'Dub' : 'Sub'}`;
+                $('subtitlesValue').textContent = showingTrack()?.label || 'Off';
+                $('speedValue').textContent = speedLabel(video.playbackRate);
+            } else {
+                const page = PAGES[name]();
+                backPage = page.back;
+                $('menuTitle').textContent = page.title;
+                const items = (page.rows || []).map(row => {
+                    const item = menuItem(row.label, row.value);
+                    item.insertAdjacentHTML('beforeend', CHEVRON);
+                    item.addEventListener('click', () => showPage(row.open));
+                    return item;
+                });
+                for (const choice of page.choices || []) {
+                    const item = menuItem(choice.label);
+                    item.setAttribute('role', 'menuitemradio');
+                    item.setAttribute('aria-checked', String(choice.checked));
+                    item.insertAdjacentHTML('afterbegin', CHECK);
+                    if (choice.swatch) {
+                        const dot = document.createElement('span');
+                        dot.className = 'swatch';
+                        dot.style.background = choice.swatch;
+                        item.querySelector('.text').prepend(dot);
+                    }
+                    if (choice.pick) item.addEventListener('click', () => { choice.pick(); showPage(page.back); });
+                    else item.disabled = true;
+                    items.push(item);
+                }
+                if (page.note) {
+                    const p = document.createElement('p');
+                    p.className = 'note';
+                    p.textContent = page.note;
+                    items.push(p);
+                }
+                $('menuList').replaceChildren(...items);
+            }
+            if (moveFocus) {
+                const page = menu.querySelector(`.menu-page[data-page="${isMain ? 'main' : 'sub'}"]`);
+                (page.querySelector('.menu-item:not(:disabled)') || page.querySelector('button'))?.focus({ preventScroll: true });
+            }
         }
-        function wakeTools() {
-            tools.classList.remove('idle');
+        // Something changed (quality switched, subtitles loaded...): redraw the open page
+        function refreshMenu() {
+            if (!menu.hidden) showPage(currentPage, false);
+        }
+        function openMenu() {
+            menu.hidden = false;
+            $('menuButton').setAttribute('aria-expanded', 'true');
+            showPage('main');
+            wake();
+        }
+        function closeMenu() {
+            menu.hidden = true;
+            $('menuButton').setAttribute('aria-expanded', 'false');
+            wake();
+        }
+        $('menuButton').addEventListener('click', () => (menu.hidden ? openMenu() : closeMenu()));
+        menu.querySelectorAll('[data-open]').forEach(item => item.addEventListener('click', () => showPage(item.dataset.open)));
+        $('menuBack').addEventListener('click', () => showPage(backPage));
+
+        // ---- Controls fade out while the video plays untouched ----------------------------
+        let idleTimer;
+        function wake() {
+            document.body.classList.remove('idle');
             clearTimeout(idleTimer);
             idleTimer = setTimeout(() => {
-                if (!video.paused && !panelOpen()) tools.classList.add('idle');
+                if (!video.paused && menu.hidden && !seeking) document.body.classList.add('idle');
             }, 3000);
         }
-        ['mousemove', 'touchstart', 'keydown'].forEach(e => document.addEventListener(e, wakeTools, { passive: true }));
-        video.addEventListener('pause', wakeTools);
-        wakeTools();
+        ['mousemove', 'touchstart', 'keydown', 'click'].forEach(e => document.addEventListener(e, wake, { passive: true }));
+        video.addEventListener('pause', wake);
+        video.addEventListener('play', wake);
+
+        // ---- Keyboard: here, and passed on by HomeFlix's player while it has focus -------
+        // Space/K play-pause, ←/→ or J/L 10 s, ↑/↓ volume, M mute, C subtitles, F fullscreen
+        window.handlePlayerKey = function(e) {
+            if (e.ctrlKey || e.metaKey || e.altKey) return false;
+            const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+            const actions = {
+                ' ': togglePlay, k: togglePlay,
+                ArrowLeft: () => skipBy(-10), j: () => skipBy(-10),
+                ArrowRight: () => skipBy(10), l: () => skipBy(10),
+                ArrowUp: () => changeVolume(0.1), ArrowDown: () => changeVolume(-0.1),
+                m: () => { video.muted = !video.muted; },
+                c: toggleSubtitles,
+            };
+            if (!actions[key]) return false;
+            actions[key]();
+            wake();
+            return true;
+        };
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !menu.hidden) { closeMenu(); $('menuButton').focus(); return; }
+            // Buttons and sliders keep their own Space/Enter/arrow keys
+            const inControl = e.target.closest && e.target.closest('button, input');
+            if (inControl && [' ', 'Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+            if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                e.preventDefault();
+                toggleFullscreen();
+                return;
+            }
+            if (window.handlePlayerKey(e)) e.preventDefault();
+        });
 
         applyCueStyle();
-        renderSubtitleOptions();
-        renderServerOptions();
+        wake();
 
         // ?startAt=<seconds> comes from HomeFlix's player when resuming
         const startAt = parseInt(pageParams.get('startAt'), 10) || 0;
@@ -355,16 +663,29 @@
             report('timeupdate');
         });
 
+        // Loading spinner while the video waits for data
+        const spinner = $('spinner');
+        video.addEventListener('waiting', () => { spinner.hidden = false; });
+        ['playing', 'canplay', 'pause'].forEach(e => video.addEventListener(e, () => { spinner.hidden = true; }));
+
         if (Hls.isSupported()) {
             hls = new Hls();
-            hls.on(Hls.Events.MANIFEST_PARSED, () => { applyQuality(); renderQualityOptions(); });
-            hls.on(Hls.Events.LEVEL_SWITCHED, renderQualityOptions);
+            hls.on(Hls.Events.MANIFEST_PARSED, () => { applyQuality(); refreshMenu(); });
+            hls.on(Hls.Events.LEVEL_SWITCHED, () => refreshMenu());
+            hls.on(Hls.Events.ERROR, (_, data) => {
+                if (!data.fatal) return;
+                spinner.hidden = true;
+                $('message').textContent = 'This stream stopped loading. Try the other server in Settings → Quality, or another source.';
+                $('message').hidden = false;
+            });
             hls.loadSource(hlsUrl);
             hls.attachMedia(video);
         } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
             video.src = hlsUrl;  // Safari picks the quality itself
         } else {
-            document.querySelector('.emnex-meta').textContent = 'HLS playback is not supported by this browser';
+            spinner.hidden = true;
+            $('message').textContent = 'HLS playback is not supported by this browser.';
+            $('message').hidden = false;
         }
 
         video.addEventListener('timeupdate', () => {

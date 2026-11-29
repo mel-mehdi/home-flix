@@ -636,7 +636,18 @@
             if (e.key === 'Escape') {
                 showControls();
                 hideSourceMenu();
+                return;
             }
+            // HomeFlix's own anime player (Source 1 for anime) is on this site, so its
+            // keys (Space, arrows, M, C...) can be passed on while this page has focus
+            if (document.getElementById('sourceMenu').classList.contains('show')) return;
+            if (e.target.closest && e.target.closest('button, a, input, select, textarea')) return;
+            try {
+                const sourceWindow = document.getElementById('videoIframe').contentWindow;
+                if (typeof sourceWindow.handlePlayerKey === 'function' && sourceWindow.handlePlayerKey(e)) {
+                    e.preventDefault();
+                }
+            } catch (err) { /* another site's player: its keys only work while it has focus */ }
         });
 
         // ---- Loading states -----------------------------------------------------
