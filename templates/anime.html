@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Anime - HOME FLIX</title>
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/css/index.css?v={{ asset_version }}">
+    <link rel="stylesheet" href="/css/modal.css?v={{ asset_version }}">
+    <link rel="stylesheet" href="/css/anime.css?v={{ asset_version }}">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <!-- HomeFlix theme: loaded last so it applies on top of the page's own styles -->
+    <link rel="stylesheet" href="/css/theme.css?v={{ asset_version }}">
+</head>
+<body class="anime-body">
+    {% with active='anime' %}{% include '_subpage_nav.html' %}{% endwith %}
+
+    {# One poster card. `card` comes from anime_catalog.py; `ranked` shows the big rank number. #}
+    {% macro anime_card(card, ranked=false) %}
+    {% set open_url = '/anime/open/' ~ card.kind ~ '/' ~ card.tmdb_id %}
+    {% if card.episode %}
+        {% set play_url = open_url ~ '?play=1&s=' ~ card.episode.season ~ '&e=' ~ card.episode.number %}
+    {% else %}
+        {% set play_url = open_url ~ '?play=1' %}
+    {% endif %}
+    <article class="anime-card{% if ranked %} anime-card-ranked{% endif %}">
+        {% if ranked %}<span class="anime-rank" aria-label="Rank {{ card.rank }}">{{ card.rank }}</span>{% endif %}
+        <a href="{{ play_url if card.episode else open_url }}" class="anime-poster" aria-label="{{ card.title }}">
+            {% if card.poster %}
+            <img src="{{ card.poster }}" alt="" loading="lazy">
+            {% else %}
+            <span class="anime-poster-placeholder">{{ card.title[:1] }}</span>
+            {% endif %}
+            <span class="anime-badges">
+                {% if card.episode %}
+                <span class="anime-badge anime-badge-ep">{% if card.episode.season > 1 %}S{{ card.episode.season }} · {% endif %}EP {{ card.episode.number }}</span>
+                {% endif %}
+                <span class="anime-badge">{{ 'TV' if card.kind == 'tv' else 'Movie' }}</span>
+            </span>
+            <span class="anime-play" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+            </span>
+        </a>
+        <a href="{{ open_url }}" class="anime-card-title">{{ card.title }}</a>
+        <div class="anime-card-meta">
+            {% if card.rating %}<span class="anime-score">★ {{ "%.1f"|format(card.rating) }}</span>{% endif %}
+            {% if card.year %}<span>{{ card.year }}</span>{% endif %}
+        </div>
+    </article>
+    {% endmacro %}
+
+    {# A titled, horizontally scrolling row with arrow buttons #}
+    {% macro anime_row(title, cards, tag=None, ranked=false) %}
+    {% if cards %}
+    <section class="content-row anime-row">
+        <div class="row-header anime-row-header">
+            <h2 class="row-title">{{ title }}</h2>
+            {% if tag %}<span class="anime-row-tag">{{ tag }}</span>{% endif %}
+            <div class="anime-row-arrows">
+                <button class="anime-arrow" data-dir="-1" aria-label="Scroll left">
+                    <svg width="18" height="18" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <button class="anime-arrow" data-dir="1" aria-label="Scroll right">
+                    <svg width="18" height="18" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+            </div>
+        </div>
+        <div class="anime-track{% if ranked %} anime-track-ranked{% endif %}">
+            {% for card in cards %}{{ anime_card(card, ranked) }}{% endfor %}
+        </div>
+    </section>
+    {% endif %}
+    {% endmacro %}
+
+    <main class="anime-page">
+        {% if spotlight %}
+        <section class="anime-spotlight" id="animeSpotlight" aria-roledescription="carousel" aria-label="Spotlight">
+            {% for card in spotlight %}
+            <div class="anime-slide{% if loop.first %} active{% endif %}" style="background-image: url('{{ card.backdrop }}');" aria-hidden="{{ 'false' if loop.first else 'true' }}">
+                <div class="anime-slide-shade"></div>
+                <div class="anime-slide-content">
+                    <span class="anime-slide-kicker">#{{ loop.index }} Spotlight</span>
+                    <h1 class="anime-slide-title">{{ card.title }}</h1>
+                    <div class="anime-slide-meta">
+                        <span class="anime-badge">TV</span>
+                        {% if card.episode %}<span class="anime-badge anime-badge-ep">{% if card.episode.season > 1 %}S{{ card.episode.season }} · {% endif %}EP {{ card.episode.number }}</span>{% endif %}
+                        {% if card.rating %}<span>★ {{ "%.1f"|format(card.rating) }}</span>{% endif %}
+                        {% if card.year %}<span>{{ card.year }}</span>{% endif %}
+                    </div>
+                    <p class="anime-slide-overview">{{ card.overview }}</p>
+                    <div class="anime-slide-buttons">
+                        {% set open_url = '/anime/open/tv/' ~ card.tmdb_id %}
+                        <a class="anime-btn anime-btn-primary" href="{{ open_url }}?play=1{% if card.episode %}&s={{ card.episode.season }}&e={{ card.episode.number }}{% endif %}">
+                            <svg width="20" height="20" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+                            {% if card.episode %}Watch EP {{ card.episode.number }}{% else %}Play{% endif %}
+                        </a>
+                        <a class="anime-btn anime-btn-secondary" href="{{ open_url }}">More Info</a>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+            <div class="anime-dots" role="tablist">
+                {% for card in spotlight %}
+                <button class="anime-dot{% if loop.first %} active{% endif %}" data-index="{{ loop.index0 }}" aria-label="Show {{ card.title }}"></button>
+                {% endfor %}
+            </div>
+        </section>
+        {% else %}
+        <header class="anime-header-fallback">
+            <h1 class="top-title">Anime</h1>
+        </header>
+        {% endif %}
+
+        {% if not (latest_episodes or this_season or top_tv or latest_movies) %}
+        <p class="anime-empty">Couldn't load anime from TMDB. Check TMDB_ACCESS_TOKEN in .env and your connection, then reload.</p>
+        {% endif %}
+
+        {{ anime_row('Latest Episodes', latest_episodes, tag='Updated') }}
+        {{ anime_row('Popular This Season', this_season, tag=season.label) }}
+        {{ anime_row('Top 10 Anime Series', top_tv, tag='All time', ranked=true) }}
+        {{ anime_row('Latest Anime Movies', latest_movies, tag='New') }}
+        {{ anime_row('Top 10 Anime Movies', popular_movies, tag='Popular', ranked=true) }}
+
+        <section class="content-row anime-browse" id="animeBrowse">
+            <div class="row-header">
+                <h2 class="row-title">Browse All Anime</h2>
+            </div>
+            <div class="anime-browse-controls">
+                <div class="genre-tabs-scroll anime-kind-tabs" role="tablist">
+                    <button class="genre-tab active" data-kind="tv">Series</button>
+                    <button class="genre-tab" data-kind="movie">Movies</button>
+                </div>
+                <label class="anime-sort">
+                    <span>Sort</span>
+                    <select id="animeSort">
+                        <option value="popular">Most popular</option>
+                        <option value="top">Top rated</option>
+                        <option value="new">Newest</option>
+                    </select>
+                </label>
+            </div>
+            <div class="anime-genres" id="animeGenres" data-tv='{{ tv_genres|tojson }}' data-movie='{{ movie_genres|tojson }}'></div>
+            <div class="anime-grid" id="animeGrid" aria-live="polite"></div>
+            <p class="anime-browse-status" id="animeBrowseStatus"></p>
+            <button class="anime-btn anime-btn-secondary anime-load-more" id="animeLoadMore" hidden>Load more</button>
+        </section>
+    </main>
+
+    <script src="/static/js/netflix.js"></script>
+    <script src="/static/js/navigation.js"></script>
+    <script src="/static/js/ui-components.js"></script>
+    <script src="/static/js/my-list.js"></script>
+    <script src="/static/js/anime.js?v={{ asset_version }}"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            initializeSearch();
+        });
+    </script>
+</body>
+</html>

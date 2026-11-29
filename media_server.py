@@ -18,6 +18,7 @@ from database import init_db, tmdb_poster_url, tmdb_backdrop_url
 from db_service import DatabaseService
 from config import api_config, cache_config, server_config, pagination_config, get_embed_sources
 from utils import cache_manager, make_api_request, measure_time
+from anime_catalog import AnimeCatalog, TV_GENRES, MOVIE_GENRES, SORTS
 from functools import lru_cache
 from typing import List, Dict, Any, Optional
 from urllib.parse import urlparse, quote
@@ -529,6 +530,61 @@ def top_rated():
         logger.error(f"Error in top_rated: {e}")
         return f"Error loading the top list: {e}", 500
 
+anime_catalog = AnimeCatalog(
+    fetch=lambda url, params: get_cached_tmdb_data(url, str(params) if params else ""),
+    base_url=api_config.TMDB_BASE_URL,
+    poster_base=api_config.TMDB_IMAGE_BASE_URL,
+    backdrop_base=api_config.TMDB_BACKDROP_BASE_URL,
+)
+
+
+@app.route('/anime')
+@measure_time
+def anime():
+    """Anime page: latest episodes, this season, top rated and movies (Japanese animation on TMDB)"""
+    try:
+        sections = anime_catalog.home()
+        return render_template('anime.html', tv_genres=TV_GENRES, movie_genres=MOVIE_GENRES, **sections)
+    except Exception as e:
+        logger.error(f"Error in anime: {e}")
+        return f"Error loading the anime page: {e}", 500
+
+
+@app.route('/api/anime/browse')
+def api_anime_browse():
+    """One page of the Anime page's Browse grid: ?kind=tv|movie&sort=popular|top|new&genre=<TMDB id>&page=N"""
+    kind = request.args.get('kind', 'tv')
+    sort = request.args.get('sort', 'popular')
+    genre = request.args.get('genre', '')
+    page = request.args.get('page', 1, type=int)
+    allowed_genres = {g for g, _ in (TV_GENRES if kind == 'tv' else MOVIE_GENRES)}
+    if kind not in ('tv', 'movie') or sort not in SORTS or page < 1 or (genre and genre not in allowed_genres):
+        return {'error': 'kind must be tv or movie, sort one of popular/top/new, page at least 1'}, 400
+    return anime_catalog.browse(kind, sort, genre, page)
+
+
+@app.route('/anime/open/<kind>/<int:tmdb_id>')
+def anime_open(kind, tmdb_id):
+    """Opens an anime card. HomeFlix pages use IMDb IDs, so the TMDB ID is looked up only on click.
+
+    ?play=1 goes straight to the player; with ?s=&e= it opens that episode.
+    """
+    if kind not in ('tv', 'movie'):
+        abort(404)
+    imdb_id = get_imdb_id(tmdb_id, kind)
+    if not imdb_id:
+        return ("This title has no IMDb ID on TMDB yet, so HOME FLIX can't open it. "
+                "New shows usually get one within a few days."), 404
+    play = request.args.get('play') == '1'
+    if kind == 'movie':
+        return redirect(f'/watch/movie/{imdb_id}' if play else f'/movie/{imdb_id}')
+    if play:
+        season = request.args.get('s', 1, type=int)
+        episode = request.args.get('e', 1, type=int)
+        return redirect(f'/watch/series/{imdb_id}/{season}/{episode}')
+    return redirect(f'/series/{imdb_id}')
+
+
 @app.route('/load_more_movies/<int:page>')
 def load_more_movies(page):
     """Load more movies for AJAX"""
@@ -732,11 +788,27 @@ def movie_details(imdb_id):
             movie = db_service.get_movie_by_imdb_id(imdb_id)
             my_list = db_service.get_my_list()  # Get My List items
         
-        if not movie:
-            return "Movie not found", 404
-        
-        movie_dict = movie.to_dict()
-        tmdb_id = movie.tmdb_id
+        if movie:
+            movie_dict = movie.to_dict()
+        else:
+            # Not in the catalogue (e.g. an anime movie opened from the Anime page): build it from TMDB
+            find_data = get_cached_tmdb_data(f"{api_config.TMDB_BASE_URL}/find/{imdb_id}",
+                                             str({'external_source': 'imdb_id'}))
+            movie_results = find_data.get('movie_results', [])
+            if not movie_results:
+                return "Movie not found", 404
+            found = movie_results[0]
+            release_date = found.get('release_date') or ''
+            movie_dict = {
+                'type': 'movie', 'imdb_id': imdb_id, 'id': imdb_id, 'tmdb_id': found.get('id'),
+                'title': found.get('title'), 'overview': found.get('overview'),
+                'release_date': release_date, 'year': release_date[:4], 'rating': None, 'duration': None,
+                'genres': [], 'poster_url': tmdb_poster_url(found.get('poster_path')),
+                'backdrop_url': tmdb_backdrop_url(found.get('backdrop_path')),
+                'vote_average': found.get('vote_average'), 'popularity': found.get('popularity'),
+                'quality': 'HD', 'is_trending': False,
+            }
+        tmdb_id = movie_dict.get('tmdb_id')
         
         # Fetch detailed information from TMDB
         if tmdb_id:
