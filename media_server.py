@@ -20,6 +20,7 @@ from config import api_config, cache_config, server_config, pagination_config, g
 from utils import cache_manager, make_api_request, measure_time
 from anime_catalog import AnimeCatalog, TV_GENRES, MOVIE_GENRES, SORTS
 from emnex_api import EmnexAnimeClient, EmnexAnimeError
+from aniwatch_api import AniwatchClient, AniwatchError
 from functools import lru_cache
 from typing import List, Dict, Any, Optional
 from urllib.parse import urlparse, quote
@@ -545,11 +546,81 @@ anime_catalog = AnimeCatalog(
 )
 
 emnex_client = EmnexAnimeClient()
+aniwatch_client = AniwatchClient()
 
 
 def _emnex_error_response(exc: EmnexAnimeError):
     logger.warning("EmnexAnime API error: %s", exc)
     return jsonify({'error': str(exc)}), exc.status_code
+
+
+def _aniwatch_error_response(exc: AniwatchError):
+    logger.warning("Aniwatch API error: %s", exc)
+    return jsonify({'error': str(exc)}), exc.status_code
+
+
+@app.route('/api/aniwatch/<path:endpoint>')
+def api_aniwatch_proxy(endpoint):
+    """Proxy allowlisted public Aniwatch metadata and episode endpoints."""
+    endpoint = endpoint.strip('/')
+    allowed = (
+        'parse', 'search/', 'genre/', 'shedule/', 'related/', 'mix/',
+        'episode/', 'server/', 'src-server/',
+    )
+    if not endpoint or not endpoint.startswith(allowed):
+        return jsonify({'error': 'Unsupported Aniwatch endpoint'}), 404
+
+    try:
+        payload = aniwatch_client.get(f"/api/{endpoint}", request.args.to_dict())
+        return jsonify(payload)
+    except AniwatchError as exc:
+        return _aniwatch_error_response(exc)
+
+
+@app.route('/watch/aniwatch/<src_id>')
+def watch_aniwatch_source(src_id):
+    """Resolve an Aniwatch source ID and play the first HLS or embed URL returned."""
+    try:
+        data = aniwatch_client.get(f"/api/src-server/{src_id}")
+    except AniwatchError as exc:
+        return _aniwatch_error_response(exc)
+
+    hls_url = ''
+    embed_url = ''
+    for server in data.get('serverSrc') or []:
+        embed_url = embed_url or server.get('serverlinkAni') or ''
+        for source in server.get('rest') or []:
+            if source.get('type') == 'hls' and source.get('file'):
+                hls_url = source['file']
+                break
+        if hls_url:
+            break
+
+    if hls_url:
+        return render_template(
+            'emnex_player.html',
+            hls_url=hls_url,
+            subtitles=[],
+            intro={},
+            outro={},
+            provider='Aniwatch',
+            track_type='SUB',
+            poster='',
+            title='Aniwatch Anime',
+        )
+
+    if embed_url:
+        return render_template(
+            'player.html',
+            embed_url=embed_url,
+            embed_sources=[embed_url],
+            title='Aniwatch Anime',
+            type='episode',
+            imdb_id='',
+            tmdb_id='',
+        )
+
+    return jsonify({'error': 'Aniwatch did not return a playable source'}), 502
 
 
 @app.route('/api/emnex/<path:endpoint>')
