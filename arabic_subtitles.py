@@ -20,6 +20,7 @@ import time
 import zipfile
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 import requests
 from sqlalchemy.exc import IntegrityError
@@ -184,9 +185,10 @@ def _remember_miss(source: str, key: str) -> None:
 
 # ---- 1. SubDL -------------------------------------------------------------------------------
 
-def from_subdl(ep: Episode) -> Optional[str]:
+def from_subdl(ep: Episode, language: str = 'AR') -> Optional[str]:
+    """A subtitle file in `language` (SubDL code: AR, EN...) as WebVTT, or None"""
     params = {'api_key': api_config.SUBDL_API_KEY, 'tmdb_id': ep.tmdb_id, 'type': ep.kind,
-              'languages': 'AR', 'subs_per_page': 30, 'unpack': 1, 'client': 'custom_integration'}
+              'languages': language, 'subs_per_page': 30, 'unpack': 1, 'client': 'custom_integration'}
     if ep.kind == 'tv':
         params.update(season_number=ep.season, episode_number=ep.episode)
     data = requests.get(SUBDL_SEARCH, params=params, headers={'Accept': 'application/json'},
@@ -200,7 +202,7 @@ def from_subdl(ep: Episode) -> Optional[str]:
     downloads = []
     for sub in data.get('subtitles') or []:
         for f in sub.get('unpack_files') or []:
-            if (f.get('language') or 'AR').upper() == 'AR' and _same_episode(ep, f.get('season'), f.get('episode')) \
+            if (f.get('language') or language).upper() == language and _same_episode(ep, f.get('season'), f.get('episode')) \
                     and (f.get('format') or 'srt').lower() in ('srt', 'vtt') and f.get('url'):
                 downloads.append((bool(f.get('hi')), f['url']))
         if not sub.get('url'):
@@ -210,7 +212,12 @@ def from_subdl(ep: Episode) -> Optional[str]:
         elif sub.get('full_season') and not sub.get('unpack_files') and _in_pack(ep, sub):
             # A season pack SubDL didn't unpack: the episode's file is picked by name in the ZIP
             downloads.append((True, sub['url']))
-    for _, path in sorted(downloads, key=lambda d: d[0]):  # not hearing-impaired first, packs last
+    # Not hearing-impaired first, packs last; a few tries at most (each is a download)
+    for _, path in sorted(downloads, key=lambda d: d[0])[:6]:
+        # SubDL appends the API key to its links, but a free key on a download counts as a
+        # paid download and is refused (429). Without it the anonymous allowance applies
+        # (300 a day per IP), and the key never travels in a download URL.
+        path = urlsplit(path).path
         response = requests.get(SUBDL_DOWNLOAD + path, headers={'User-Agent': USER_AGENT}, timeout=TIMEOUT)
         if response.ok:
             vtt = _subtitle_from_download(response.content, ep.episode)
@@ -373,7 +380,7 @@ def versions(ep: Episode, english_vtt_url: Optional[str] = None) -> List[dict]:
         if source in stored:
             result.append({**stored[source], 'state': 'loaded'})  # with its url: no extra request
             continue
-        if not _source_key(source) or (source == 'deepl' and not english_vtt_url):
+        if not _source_key(source) or (source == 'deepl' and not (english_vtt_url or api_config.SUBDL_API_KEY)):
             continue  # not set up, or nothing to translate from
         state = 'none' if _missed(source, ep.key) else 'available'
         result.append({'source': source, 'label': LABELS[source], 'state': state})
@@ -424,13 +431,23 @@ def _fetch_version(source: str, ep: Episode, english_vtt_url: Optional[str]) -> 
     return _store(f'{ep.key}:{source}', source, LABELS[source], vtt)
 
 
-def _translate_version(ep: Episode, english_vtt_url: Optional[str]) -> Optional[dict]:
-    if not english_vtt_url:
-        return None
+def _english_text(ep: Episode, english_vtt_url: Optional[str]) -> Optional[str]:
+    """The English subtitles to translate: the stream's own (anime on Source 1), or for any
+    other video an English file from SubDL"""
     try:
-        english = decode_text(requests.get(english_vtt_url, timeout=TIMEOUT).content)
-    except requests.RequestException as exc:
+        if english_vtt_url:
+            return decode_text(requests.get(english_vtt_url, timeout=TIMEOUT).content)
+        if api_config.SUBDL_API_KEY:
+            return from_subdl(ep, 'EN')
+    except (requests.RequestException, ValueError, zipfile.BadZipFile) as exc:
         logger.warning('English subtitles not loaded for %s: %s', ep.key, exc.__class__.__name__)
+    return None
+
+
+def _translate_version(ep: Episode, english_vtt_url: Optional[str]) -> Optional[dict]:
+    english = _english_text(ep, english_vtt_url)
+    if not english:
+        _remember_miss('deepl', ep.key)  # no English file anywhere: nothing to translate
         return None
     # Keyed by the English file: another server's English file gets its own translation
     deepl_key = f'{ep.key}:deepl:{hashlib.sha1(english.encode()).hexdigest()[:16]}'

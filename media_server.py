@@ -641,9 +641,9 @@ def _arabic_lookup_params(subtitles: List[Dict[str, Any]]) -> Optional[Dict[str,
 
 
 def _english_subtitle(subtitles: List[Dict[str, Any]]) -> Optional[str]:
-    """The full English track to translate (not "Signs & Songs" or forced-only tracks)"""
+    """The full English track to translate (not "Signs & Songs", "Forced" or "SDH" tracks)"""
     english = [s for s in subtitles if (s.get('lang') or '').lower().startswith('english') and s.get('url')]
-    full = [s for s in english if not re.search(r'sign|song|forced', s.get('lang') or '', re.I)]
+    full = [s for s in english if not re.search(r'sign|song|forced|sdh', s.get('lang') or '', re.I)]
     best = (full or english or [None])[0]
     return best['url'] if best else None
 
@@ -682,7 +682,7 @@ def api_arabic_subtitles():
 
 @app.route('/subtitles/<int:track_id>.vtt')
 def subtitle_file(track_id):
-    """A stored subtitle track (arabic_subtitles.py) as WebVTT"""
+    """A stored subtitle track (arabic_subtitles.py) as WebVTT, for signed-in viewers"""
     vtt = arabic_subtitles.track_vtt(track_id)
     if vtt is None:
         abort(404)

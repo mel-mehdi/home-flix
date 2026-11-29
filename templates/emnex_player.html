@@ -55,7 +55,8 @@
 
         /* ---- ⋮ menu ---- */
         .menu { position: fixed; z-index: 40; right: 12px; bottom: 74px; width: 320px; max-width: calc(100vw - 24px);
-                max-height: calc(100vh - 100px); overflow-y: auto; padding: 8px 0; border-radius: 10px;
+                /* stays below HomeFlix's top bar (title, Source button: ~70px) */
+                max-height: calc(100vh - 160px); overflow-y: auto; padding: 8px 0; border-radius: 10px;
                 background: rgba(28,28,28,.97); box-shadow: 0 8px 30px rgba(0,0,0,.6); }
         .menu[hidden], .menu-page[hidden] { display: none; }
         .menu-item { display: flex; align-items: center; gap: 14px; width: 100%; padding: 10px 16px; border: 0;
@@ -394,9 +395,16 @@
                 if (exact) return exact;
                 if (/^arabic/i.test(subs.lang) && tracks.some(isArabic)) return tracks.find(isArabic);
             }
-            return tracks.find(isArabic)
-                || tracks.find(t => t.label === video.querySelector('track[default]')?.label)
-                || null;
+            return tracks.find(isArabic) || defaultTrack(tracks);
+        }
+        // Without Arabic: the stream's default, unless it is a partial track ("Forced" shows
+        // only signs and foreign lines, "SDH" adds sound descriptions); then the full English one
+        const PARTIAL = /forced|sdh|sign|song/i;
+        function defaultTrack(tracks) {
+            const marked = tracks.find(t => t.label === video.querySelector('track[default]')?.label);
+            if (marked && !PARTIAL.test(marked.label)) return marked;
+            return tracks.find(t => /^english/i.test(t.label) && !PARTIAL.test(t.label))
+                || tracks.find(t => !PARTIAL.test(t.label)) || marked || null;
         }
         function showSubtitle() {
             const chosen = trackToShow();
@@ -585,17 +593,19 @@
                 const tracks = [...video.textTracks];
                 const notLoaded = arabicVersions.filter(v => !tracks.some(t => t.label === v.label));
                 const anyArabic = tracks.some(isArabic) || notLoaded.some(v => v.state !== 'none');
-                const arabicNote = arabicStatus === 'searching' ? 'Looking for Arabic subtitles…'
-                    : (arabicStatus === 'none' && !anyArabic ? 'No Arabic subtitles found for this episode.' : '');
+                const arabicNote = arabicStatus === 'none' && !anyArabic ? 'No Arabic subtitles found for this episode.' : '';
                 // Arabic versions not loaded yet: picking one loads it (SubDL / OpenSubtitles / DeepL)
                 const versionHint = { available: 'tap to load', loading: 'loading…', none: 'not found' };
                 const versionChoices = notLoaded.map(v => ({
                     label: `${v.label} · ${versionHint[v.state] || ''}`, checked: false,
                     pick: v.state === 'available' ? () => loadArabicVersion(v.source) : null }));
-                const trackChoices = tracks.map(t => ({ label: t.label, checked: t === showing, pick: () => setSubs({ lang: t.label }) }));
+                if (arabicStatus === 'searching') versionChoices.push({ label: 'Arabic · searching…', checked: false, pick: null });
+                const trackChoice = t => ({ label: t.label, checked: t === showing, pick: () => setSubs({ lang: t.label }) });
+                // Arabic first (streams can list 30+ languages), then the others as the stream gives them
                 return { title: 'Language', back: 'subtitles',
                          choices: [{ label: 'Off', checked: !showing, pick: () => setSubs({ lang: 'off' }) },
-                                   ...trackChoices, ...versionChoices],
+                                   ...tracks.filter(isArabic).map(trackChoice), ...versionChoices,
+                                   ...tracks.filter(t => !isArabic(t)).map(trackChoice)],
                          note: [tracks.length || versionChoices.length ? '' : 'This episode has no subtitles on this server.', arabicNote]
                              .filter(Boolean).join(' ') };
             },

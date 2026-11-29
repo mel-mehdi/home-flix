@@ -47,6 +47,9 @@
                     onload="typeof hideLoading === 'function' && hideLoading()"
                     onerror="typeof showError === 'function' && showError()"></iframe>
 
+            <!-- Arabic subtitles drawn over sources that report their playback time (see "Arabic subtitles") -->
+            <div class="arabic-overlay" id="arabicOverlay" dir="rtl" lang="ar" hidden></div>
+
             <!-- Catches the second click of a double-click on the video (see dblclickCatcher in the script) -->
             <div class="dblclick-catcher" id="dblclickCatcher" aria-hidden="true"></div>
 
@@ -140,6 +143,28 @@
                     </li>
                     {% endfor %}
                 </ul>
+
+                {% if tmdb_id %}
+                <!-- Arabic subtitles for any video (see "Arabic subtitles" in the script) -->
+                <section class="arabic-subs" aria-labelledby="arabicSubsTitle">
+                    <div class="arabic-subs-row">
+                        <span class="arabic-subs-title" id="arabicSubsTitle">Arabic subtitles</span>
+                        <button type="button" class="arabic-subs-toggle" id="arabicToggle" aria-pressed="true"
+                                onclick="toggleArabicSubtitles()">On</button>
+                    </div>
+                    <p class="arabic-subs-status" id="arabicStatus">Looking for Arabic subtitles…</p>
+                    <div class="arabic-subs-row" id="arabicTimingRow" hidden>
+                        <span class="arabic-subs-label">Timing</span>
+                        <span class="arabic-subs-steps">
+                            <button type="button" class="arabic-subs-step" onclick="shiftArabicSubtitles(-0.5)"
+                                    aria-label="Show subtitles half a second earlier">−0.5 s</button>
+                            <span class="arabic-subs-offset" id="arabicOffset">0 s</span>
+                            <button type="button" class="arabic-subs-step" onclick="shiftArabicSubtitles(0.5)"
+                                    aria-label="Show subtitles half a second later">+0.5 s</button>
+                        </span>
+                    </div>
+                </section>
+                {% endif %}
 
                 <details class="source-help">
                     <summary>
@@ -264,6 +289,7 @@
             const label = document.getElementById('currentSourceLabel');
             if (label) label.textContent = `Source ${index + 1}`;
             updateReportButton();
+            updateArabicUI();  // what this source can do with Arabic subtitles
         }
 
         // ---- Auto-hiding top bar -------------------------------------------------
@@ -350,13 +376,18 @@
             if (typeof message === 'string') {
                 try { message = JSON.parse(message); } catch (e) { return; }
             }
-            if (!message || message.type !== 'PLAYER_EVENT' || !message.data) return;
-
-            const data = message.data;
+            // VidLink sends { type, data: {...} }; VixSrc sends the same fields under "event"
+            // (despite its docs), so both are read
+            const data = message && message.type === 'PLAYER_EVENT' && (message.data || message.event);
+            if (!data || typeof data !== 'object') return;
             const time = Number(data.currentTime);
             const duration = Number(data.duration);
             hasRealPlayerEvents = true;
-            if (Number.isFinite(time) && time >= 0) currentProgress = time;
+            if (Number.isFinite(time) && time >= 0) {
+                currentProgress = time;
+                lastEventTime = time;        // the Arabic overlay counts on from here
+                lastEventAt = Date.now();
+            }
             if (Number.isFinite(duration) && duration > 0) videoDuration = duration;
 
             // The video's clock is running, so this source really plays this title
@@ -877,6 +908,117 @@
             setTimeout(hideLoading, 8000);
         }
 
+        // ---- Arabic subtitles -------------------------------------------------------
+        // HomeFlix finds an Arabic file for the video (/api/subtitles/arabic: SubDL,
+        // OpenSubtitles, or DeepL translation) and shows it where a source allows:
+        //   VidLink/VixSrc/VidFast - drawn over the video, synced to the time they report.
+        //     (VidLink's ?sub_file= only adds the file to its CC menu without turning it on,
+        //     and its menu belongs to another site, so it gets the overlay too.)
+        //   Source 1 (anime player) - in its own menu, nothing to do here
+        // The other sites don't report their time, so lines can't be synced on them.
+        const ARABIC_KEY = 'homeflix:arabic-subtitles';  // 'on' | 'off', this browser only
+        let arabicOn = (() => { try { return localStorage.getItem(ARABIC_KEY) !== 'off'; } catch (e) { return true; } })();
+        let arabicState = 'searching';   // 'searching' | 'found' | 'none'
+        let arabicTrack = null;          // {url, label, source}
+        let arabicCues = [];             // [{start, end, text}] in seconds
+        let arabicOffset = 0;            // seconds; positive = later
+        let lastEventTime = 0;           // last time reported by the source (seconds)
+        let lastEventAt = 0;             // when it was reported (ms)
+
+        function arabicMode(index) {
+            const src = embedSources[index];
+            if (!src) return 'none';
+            if (src.startsWith(location.origin + '/watch/emnex/')) return 'own';
+            const brand = hostBrand(sourceHost(index));
+            return ['vidlink', 'vixsrc', 'vidfast'].includes(brand) ? 'overlay' : 'none';
+        }
+
+        function parseVttCues(text) {
+            const seconds = t => {
+                const parts = t.replace(',', '.').split(':').map(Number);
+                return parts.length === 3 ? parts[0] * 3600 + parts[1] * 60 + parts[2] : parts[0] * 60 + parts[1];
+            };
+            const cues = [];
+            for (const block of text.replace(/\r/g, '').split(/\n\s*\n/)) {
+                const lines = block.split('\n');
+                const timing = lines.findIndex(l => l.includes('-->'));
+                if (timing < 0) continue;
+                const [start, end] = lines[timing].split('-->').map(s => seconds(s.trim().split(/\s+/)[0]));
+                const body = lines.slice(timing + 1).join('\n').replace(/<[^>]+>/g, '').trim();
+                if (body && Number.isFinite(start) && Number.isFinite(end)) cues.push({ start, end, text: body });
+            }
+            return cues;
+        }
+
+        function loadArabicSubtitles() {
+            if (!tmdbId) { arabicState = 'none'; updateArabicUI(); return; }
+            const params = new URLSearchParams({ tmdb: tmdbId, kind: videoType === 'movie' ? 'movie' : 'tv' });
+            if (videoType !== 'movie') { params.set('s', season || 1); params.set('e', episode || 1); }
+            fetch(`/api/subtitles/arabic?${params}`)
+                .then(r => (r.ok ? r.json() : { track: null }))
+                .then(({ track }) => {
+                    if (!track) throw new Error('none');
+                    arabicTrack = track;
+                    return fetch(track.url).then(r => r.text());
+                })
+                .then(text => {
+                    arabicCues = parseVttCues(text);
+                    arabicState = arabicCues.length ? 'found' : 'none';
+                    updateArabicUI();
+                })
+                .catch(() => { arabicState = 'none'; updateArabicUI(); });
+        }
+
+        window.toggleArabicSubtitles = function() {
+            arabicOn = !arabicOn;
+            try { localStorage.setItem(ARABIC_KEY, arabicOn ? 'on' : 'off'); } catch (e) { /* private mode */ }
+            updateArabicUI();
+        };
+
+        window.shiftArabicSubtitles = function(step) {
+            arabicOffset = Math.round((arabicOffset + step) * 10) / 10;
+            updateArabicUI();
+        };
+
+        function updateArabicUI() {
+            const toggle = document.getElementById('arabicToggle');
+            const status = document.getElementById('arabicStatus');
+            if (!toggle || !status) return;
+            toggle.textContent = arabicOn ? 'On' : 'Off';
+            toggle.setAttribute('aria-pressed', String(arabicOn));
+            const mode = arabicMode(currentSourceIndex);
+            const able = embedSources.map((_, i) => i).filter(i => arabicMode(i) === 'overlay')
+                .map(i => `Source ${i + 1}`);
+            let text;
+            if (mode === 'own') text = "Source 1 has its own: ⋮ › Subtitles in its player.";
+            else if (arabicState === 'searching') text = 'Looking for Arabic subtitles…';
+            else if (arabicState === 'none') text = 'No Arabic subtitles found for this video.';
+            else if (!arabicOn) text = `${arabicTrack.label} found, turned off.`;
+            else if (mode === 'overlay') text = `${arabicTrack.label}, shown over this source's video. Turn off the source's own captions (CC) to avoid two lines.`;
+            else text = `${arabicTrack.label} found, but this source can't show it. Try ${able.join(', ') || 'another source'}.`;
+            status.textContent = text;
+            document.getElementById('arabicTimingRow').hidden = !(arabicOn && arabicState === 'found' && mode === 'overlay');
+            document.getElementById('arabicOffset').textContent =
+                `${arabicOffset > 0 ? '+' : ''}${arabicOffset} s`;
+        }
+
+        // The overlay: the source's last reported time, counted on while it plays (at most
+        // 2 s past the last report, so a source that stops reporting doesn't run ahead)
+        function arabicLineNow() {
+            const sinceReport = isPaused ? 0 : Math.min(2, (Date.now() - lastEventAt) / 1000);
+            const t = lastEventTime + sinceReport - arabicOffset;
+            const cue = arabicCues.find(c => t >= c.start && t < c.end);
+            return cue ? cue.text : '';
+        }
+        setInterval(() => {
+            const overlay = document.getElementById('arabicOverlay');
+            const show = arabicOn && arabicCues.length && hasRealPlayerEvents
+                && arabicMode(currentSourceIndex) === 'overlay';
+            const line = show ? arabicLineNow() : '';
+            if (overlay.textContent !== line) overlay.textContent = line;
+            overlay.hidden = !line;
+        }, 200);
+
         // ---- Start --------------------------------------------------------------
         window.addEventListener('beforeunload', saveProgress);
 
@@ -884,6 +1026,7 @@
             markThemedSources();
             showControls();
             checkWatchedStatus();
+            loadArabicSubtitles();
             if (resumeFromUrl > 0) {
                 startTrackingFrom(resumeFromUrl);
                 pendingStartAt = resumeFromUrl;
