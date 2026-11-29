@@ -21,9 +21,10 @@ from utils import cache_manager, make_api_request, measure_time
 from anime_catalog import AnimeCatalog, TV_GENRES, MOVIE_GENRES, SORTS
 from emnex_api import EmnexAnimeClient, EmnexAnimeError
 import source_health
+import arabic_subtitles
 from functools import lru_cache
 from typing import List, Dict, Any, Optional
-from urllib.parse import urlparse, quote
+from urllib.parse import urlparse, quote, urlencode
 
 # Configure logging
 logging.basicConfig(
@@ -616,7 +617,78 @@ def watch_emnex_episode(anilist_id, episode_number):
         # The settings menu lists this episode's servers (/api/emnex/servers/...)
         anilist_id=anilist_id,
         episode_number=episode_number,
+        # For finding Arabic subtitles when the stream has none (/api/subtitles/arabic)
+        arabic_lookup=_arabic_lookup_params(source.get('subtitles') or []),
     )
+
+
+def _arabic_lookup_params(subtitles: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """What the player sends to /api/subtitles/arabic, or None when there is nothing to look up:
+    the stream already has Arabic, or the TMDB title is unknown (Source 1 opened directly)."""
+    if any((s.get('lang') or '').lower().startswith('arabic') for s in subtitles):
+        return None
+    kind = request.args.get('kind')
+    tmdb_id = request.args.get('tmdb', type=int)
+    if kind not in ('tv', 'movie') or not tmdb_id:
+        return None
+    params = {'tmdb': tmdb_id, 'kind': kind}
+    if kind == 'tv':
+        params.update(s=request.args.get('s', type=int), e=request.args.get('e', type=int))
+    english = _english_subtitle(subtitles)
+    if english:
+        params['en'] = english
+    return params
+
+
+def _english_subtitle(subtitles: List[Dict[str, Any]]) -> Optional[str]:
+    """The full English track to translate (not "Signs & Songs" or forced-only tracks)"""
+    english = [s for s in subtitles if (s.get('lang') or '').lower().startswith('english') and s.get('url')]
+    full = [s for s in english if not re.search(r'sign|song|forced', s.get('lang') or '', re.I)]
+    best = (full or english or [None])[0]
+    return best['url'] if best else None
+
+
+@app.route('/api/subtitles/arabic')
+def api_arabic_subtitles():
+    """Finds an Arabic subtitle track for an anime episode (arabic_subtitles.py).
+
+    Query: tmdb, kind (tv/movie), s and e for episodes (TMDB numbering), and en, the stream's
+    English subtitle file to translate when no Arabic file exists (EmnexAnime addresses only).
+    Optional: source=subdl|opensubtitles|deepl for that version only (picked in the player),
+    prefer=<source> to try that one first (the viewer's usual choice).
+    Returns {"track": {id, label, source, url} or null, "versions": [{source, label, state}]},
+    state being loaded / available / none. Can take several seconds the first time for an
+    episode; after that it is stored.
+    """
+    kind = request.args.get('kind')
+    tmdb_id = request.args.get('tmdb', type=int)
+    season, episode = request.args.get('s', type=int), request.args.get('e', type=int)
+    if kind not in ('tv', 'movie') or not tmdb_id or (kind == 'tv' and not (season and episode)):
+        return jsonify({'error': 'needs tmdb, kind, and s and e for an episode'}), 400
+    english = request.args.get('en')
+    emnex_host = urlparse(api_config.EMNEX_ANIME_BASE_URL).hostname
+    if english and not (urlparse(english).scheme == 'https' and urlparse(english).hostname == emnex_host):
+        english = None  # only EmnexAnime's own subtitle files are fetched, never any other address
+    ep = arabic_subtitles.Episode(kind=kind, tmdb_id=tmdb_id, season=season, episode=episode)
+    try:
+        track = arabic_subtitles.find_arabic_track(ep, english, source=request.args.get('source'),
+                                                   prefer=request.args.get('prefer'))
+        versions = arabic_subtitles.versions(ep, english)
+    except Exception as exc:  # a failed lookup must not break the player
+        logger.warning("Arabic subtitle lookup failed for %s: %s", ep.key, exc)
+        track, versions = None, []
+    return jsonify({'track': track, 'versions': versions})
+
+
+@app.route('/subtitles/<int:track_id>.vtt')
+def subtitle_file(track_id):
+    """A stored subtitle track (arabic_subtitles.py) as WebVTT"""
+    vtt = arabic_subtitles.track_vtt(track_id)
+    if vtt is None:
+        abort(404)
+    response = Response(vtt, mimetype='text/vtt')
+    response.headers['Cache-Control'] = 'private, max-age=86400'
+    return response
 
 
 def _emnex_anime_match(tmdb_id, kind: str, season: int = 1, episode: int = 1):
@@ -753,8 +825,12 @@ def watch_emnex_tmdb(kind, tmdb_id, season, episode):
     if not match:
         return render_template('emnex_missing.html'), 404
     anilist_id, episode_number = match
-    query = request.query_string.decode()
-    return redirect(f"/watch/emnex/{anilist_id}/{episode_number}" + (f"?{query}" if query else ''))
+    # The TMDB title and episode go along: subtitle sites search by them (Arabic subtitles)
+    query = request.args.to_dict()
+    query.update(tmdb=tmdb_id, kind=kind)
+    if kind == 'tv':
+        query.update(s=season, e=episode)
+    return redirect(f"/watch/emnex/{anilist_id}/{episode_number}?{urlencode(query)}")
 
 @app.route('/anime')
 @measure_time

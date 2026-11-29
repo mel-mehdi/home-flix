@@ -353,12 +353,48 @@
                 }
             }
         }
-        video.querySelectorAll('track').forEach(el => el.addEventListener('load', applyCuePosition));
+        // Timing: moves every line earlier or later, for files timed for another release of
+        // the episode (Arabic files from SubDL/OpenSubtitles). Positive = later. Not saved.
+        const OFFSETS = [-5, -3, -2, -1, -0.5, 0, 0.5, 1, 2, 3, 5];
+        let subtitleOffset = 0;
+        function offsetLabel(seconds) {
+            if (!seconds) return 'Normal';
+            return `${seconds > 0 ? '+' : '−'}${Math.abs(seconds)} s ${seconds > 0 ? '(later)' : '(earlier)'}`;
+        }
+        function applyOffset() {
+            for (const track of video.textTracks) {
+                const delta = subtitleOffset - (track.homeflixOffset || 0);
+                if (!delta || !track.cues || !track.cues.length) continue;
+                for (const cue of track.cues) {
+                    cue.startTime += delta;
+                    cue.endTime += delta;
+                }
+                track.homeflixOffset = subtitleOffset;
+            }
+        }
+        function setOffset(seconds) {
+            subtitleOffset = seconds;
+            applyOffset();
+            refreshMenu();
+        }
 
+        function watchTrackLoad(el) {
+            el.addEventListener('load', () => { applyCuePosition(); applyOffset(); });
+        }
+        video.querySelectorAll('track').forEach(watchTrackLoad);
+
+        // No saved choice: Arabic when there is any Arabic track (including one found later),
+        // else the stream's default. A saved "Arabic…" choice accepts any Arabic track.
+        function isArabic(track) { return /^arabic/i.test(track.label); }
         function trackToShow() {
             const tracks = [...video.textTracks];
             if (subs.lang === 'off') return null;
-            return tracks.find(t => t.label === subs.lang)
+            if (subs.lang) {
+                const exact = tracks.find(t => t.label === subs.lang);
+                if (exact) return exact;
+                if (/^arabic/i.test(subs.lang) && tracks.some(isArabic)) return tracks.find(isArabic);
+            }
+            return tracks.find(isArabic)
                 || tracks.find(t => t.label === video.querySelector('track[default]')?.label)
                 || null;
         }
@@ -370,9 +406,67 @@
                 el.track.mode = el.track === chosen ? 'showing' : (el.readyState > 0 ? 'hidden' : 'disabled');
             });
             applyCuePosition();
+            applyOffset();
             refreshMenu();
         }
         video.addEventListener('loadedmetadata', showSubtitle, { once: true });
+
+        // ---- Arabic subtitles when the stream has none --------------------------------------
+        // HomeFlix looks for a file (SubDL, OpenSubtitles) or translates the English one (DeepL);
+        // see arabic_subtitles.py. The first time for an episode this can take a few seconds.
+        // Each source is its own Arabic version (SubDL, OpenSubtitles, auto-translated), listed in
+        // Subtitles > Language. Stored versions are added at once; the others load when picked.
+        const arabicLookup = {{ (arabic_lookup or none)|tojson }};
+        let arabicStatus = arabicLookup ? 'searching' : null;  // 'searching' | 'found' | 'none' | null
+        let arabicVersions = [];  // [{source, label, state: loaded|available|loading|none, url?}]
+
+        function addArabicTrack(track) {
+            if ([...video.querySelectorAll('track')].some(el => el.label === track.label)) return;
+            const el = document.createElement('track');
+            el.kind = 'subtitles';
+            el.label = track.label;
+            el.srclang = 'ar';
+            el.src = track.url;
+            watchTrackLoad(el);
+            video.append(el);
+        }
+        function setVersionState(source, state) {
+            const version = arabicVersions.find(v => v.source === source);
+            if (version) version.state = state;
+        }
+        function askArabic(extra) {
+            return fetch(`/api/subtitles/arabic?${new URLSearchParams({ ...arabicLookup, ...extra })}`)
+                .then(r => (r.ok ? r.json() : { track: null, versions: [] }))
+                .catch(() => ({ track: null, versions: [] }));
+        }
+        // The viewer's usual version (a saved "Arabic (…)" choice) is tried first
+        function preferredSource() {
+            const sources = { 'Arabic (SubDL)': 'subdl', 'Arabic (OpenSubtitles)': 'opensubtitles',
+                              'Arabic (auto-translated)': 'deepl' };
+            return sources[subs.lang] || '';
+        }
+        // Picked in the menu: load that version, then show it
+        function loadArabicVersion(source) {
+            setVersionState(source, 'loading');
+            refreshMenu();
+            askArabic({ source }).then(({ track }) => {
+                if (!track) { setVersionState(source, 'none'); refreshMenu(); return; }
+                setVersionState(source, 'loaded');
+                addArabicTrack(track);
+                setSubs({ lang: track.label });
+            });
+        }
+
+        if (arabicLookup) {
+            askArabic({ prefer: preferredSource() }).then(({ track, versions }) => {
+                arabicVersions = versions || [];
+                if (track) setVersionState(track.source, 'loaded');
+                arabicVersions.filter(v => v.state === 'loaded' && v.url).forEach(addArabicTrack);
+                if (track) addArabicTrack(track);
+                arabicStatus = track ? 'found' : 'none';
+                showSubtitle();  // shown right away unless another language was chosen
+            });
+        }
 
         let lastLanguage = null;  // for C (subtitles on/off)
         function setSubs(change) {
@@ -484,15 +578,29 @@
                 { label: 'Color', value: COLORS[subs.color][0], open: 'color' },
                 { label: 'Background', value: BACKGROUNDS[subs.background], open: 'background' },
                 { label: 'Position', value: POSITIONS[subs.position][0], open: 'position' },
+                { label: 'Timing', value: offsetLabel(subtitleOffset), open: 'timing' },
             ] }),
             language: () => {
                 const showing = showingTrack();
                 const tracks = [...video.textTracks];
+                const notLoaded = arabicVersions.filter(v => !tracks.some(t => t.label === v.label));
+                const anyArabic = tracks.some(isArabic) || notLoaded.some(v => v.state !== 'none');
+                const arabicNote = arabicStatus === 'searching' ? 'Looking for Arabic subtitles…'
+                    : (arabicStatus === 'none' && !anyArabic ? 'No Arabic subtitles found for this episode.' : '');
+                // Arabic versions not loaded yet: picking one loads it (SubDL / OpenSubtitles / DeepL)
+                const versionHint = { available: 'tap to load', loading: 'loading…', none: 'not found' };
+                const versionChoices = notLoaded.map(v => ({
+                    label: `${v.label} · ${versionHint[v.state] || ''}`, checked: false,
+                    pick: v.state === 'available' ? () => loadArabicVersion(v.source) : null }));
+                const trackChoices = tracks.map(t => ({ label: t.label, checked: t === showing, pick: () => setSubs({ lang: t.label }) }));
                 return { title: 'Language', back: 'subtitles',
-                         choices: tracks.length ? [{ label: 'Off', checked: !showing, pick: () => setSubs({ lang: 'off' }) },
-                             ...tracks.map(t => ({ label: t.label, checked: t === showing, pick: () => setSubs({ lang: t.label }) }))] : [],
-                         note: tracks.length ? '' : 'This episode has no subtitles on this server.' };
+                         choices: [{ label: 'Off', checked: !showing, pick: () => setSubs({ lang: 'off' }) },
+                                   ...trackChoices, ...versionChoices],
+                         note: [tracks.length || versionChoices.length ? '' : 'This episode has no subtitles on this server.', arabicNote]
+                             .filter(Boolean).join(' ') };
             },
+            timing: () => ({ title: 'Timing', back: 'subtitles', choices: OFFSETS.map(seconds => ({
+                label: offsetLabel(seconds), checked: subtitleOffset === seconds, pick: () => setOffset(seconds) })) }),
             size: () => styleChoices('Size', 'size', Object.entries(SIZES).map(([k, v]) => [k, v[0]])),
             color: () => styleChoices('Color', 'color', Object.entries(COLORS).map(([k, v]) => [k, v[0], v[1]])),
             background: () => styleChoices('Background', 'background', Object.entries(BACKGROUNDS)),

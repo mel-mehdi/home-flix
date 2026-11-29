@@ -33,7 +33,13 @@ class APIConfig:
     EMNEX_ANIME_BASE_URL: str = os.getenv(
         'EMNEX_ANIME_BASE_URL', 'https://api.emnexanime.site'
     )
-    
+    # Arabic subtitles for anime whose stream has none (arabic_subtitles.py); each is optional
+    SUBDL_API_KEY: str = os.getenv('SUBDL_API_KEY', '')
+    OPENSUBTITLES_API_KEY: str = os.getenv('OPENSUBTITLES_API_KEY', '')
+    OPENSUBTITLES_USERNAME: str = os.getenv('OPENSUBTITLES_USERNAME', '')
+    OPENSUBTITLES_PASSWORD: str = os.getenv('OPENSUBTITLES_PASSWORD', '')
+    DEEPL_API_KEY: str = os.getenv('DEEPL_API_KEY', '')
+
     # Request timeout in seconds
     REQUEST_TIMEOUT: int = 10
     

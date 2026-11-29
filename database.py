@@ -257,6 +257,22 @@ class WatchedItems(Base):
         return result
 
 
+class SubtitleTrack(Base):
+    """A subtitle file HomeFlix found or made (arabic_subtitles.py), stored as WebVTT.
+
+    Kept so each episode is downloaded or translated only once; served by /subtitles/<id>.vtt.
+    """
+    __tablename__ = 'subtitle_tracks'
+
+    id = Column(Integer, primary_key=True)
+    cache_key = Column(String(255), unique=True, nullable=False, index=True)
+    source = Column(String(20), nullable=False)    # 'subdl', 'opensubtitles' or 'deepl'
+    language = Column(String(10), nullable=False)  # 'ar'
+    label = Column(String(80), nullable=False)     # shown in the player's Subtitles menu
+    vtt = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 # Database setup with optimized connection pooling
 engine = create_engine(
     db_config.URL,
