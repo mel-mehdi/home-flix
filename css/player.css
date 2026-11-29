@@ -898,19 +898,26 @@ textarea {
     background: #46d369;
 }
 
-/* Not working (viewer's report) / Can't embed (site refuses frames) */
+/* Not working (viewer's report) / Can't embed (site refuses frames) /
+   Site down / Not on this site (server health check) */
 .source-status[data-status="broken"],
-.source-status[data-status="blocked"] {
+.source-status[data-status="blocked"],
+.source-status[data-status="down"],
+.source-status[data-status="missing"] {
     color: #e87c03;
 }
 
 .source-status[data-status="broken"] .status-dot,
-.source-status[data-status="blocked"] .status-dot {
+.source-status[data-status="blocked"] .status-dot,
+.source-status[data-status="down"] .status-dot,
+.source-status[data-status="missing"] .status-dot {
     background: #e50914;
 }
 
 .source-option:has(.source-status[data-status="broken"]):not(.active) .source-name,
-.source-option:has(.source-status[data-status="blocked"]):not(.active) .source-name {
+.source-option:has(.source-status[data-status="blocked"]):not(.active) .source-name,
+.source-option:has(.source-status[data-status="down"]):not(.active) .source-name,
+.source-option:has(.source-status[data-status="missing"]):not(.active) .source-name {
     opacity: 0.5;
 }
 
@@ -966,6 +973,102 @@ textarea {
 @keyframes status-blink {
     0%, 100% { opacity: 1; }
     50% { opacity: 0.3; }
+}
+
+/* Arabic subtitles: on/off, status, timing (source menu) */
+.arabic-subs {
+    flex-shrink: 0;
+    padding: 12px 24px;
+    border-top: 1px solid #2f2f2f;
+}
+
+.arabic-subs-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 36px;
+}
+
+.arabic-subs-row[hidden] {
+    display: none;
+}
+
+.arabic-subs-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #d9d9d9;
+}
+
+.arabic-subs-label {
+    font-size: 13px;
+    color: #b3b3b3;
+}
+
+.arabic-subs-status {
+    margin: 2px 0 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #a3a3a3;
+}
+
+.arabic-subs-toggle,
+.arabic-subs-step {
+    min-width: 56px;
+    padding: 6px 12px;
+    border: 1px solid #4d4d4d;
+    border-radius: 6px;
+    background: transparent;
+    color: #ffffff;
+    font: 600 13px Inter, system-ui, sans-serif;
+    cursor: pointer;
+}
+
+.arabic-subs-toggle[aria-pressed="true"] {
+    border-color: #e50914;
+    background: #e50914;
+}
+
+.arabic-subs-toggle:hover,
+.arabic-subs-step:hover {
+    border-color: #a3a3a3;
+}
+
+.arabic-subs-steps {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.arabic-subs-offset {
+    min-width: 44px;
+    text-align: center;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: #ffffff;
+}
+
+/* Arabic lines drawn over sources that report their time (VixSrc, VidFast) */
+.arabic-overlay {
+    position: absolute;
+    left: 50%;
+    bottom: 14%;
+    z-index: 3;  /* over the video, under the top bar and menus */
+    max-width: 80%;
+    transform: translateX(-50%);
+    padding: 4px 12px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.55);
+    color: #ffffff;
+    font: 600 clamp(18px, 3.4vh, 34px)/1.35 Inter, 'Segoe UI', Tahoma, sans-serif;
+    text-align: center;
+    text-shadow: 0 0 3px #000, 1px 1px 2px #000;
+    white-space: pre-line;
+    pointer-events: none;  /* clicks go to the source's player below */
+}
+
+.arabic-overlay[hidden] {
+    display: none;
 }
 
 /* "Video not playing?" help */

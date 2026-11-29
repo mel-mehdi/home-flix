@@ -29,7 +29,17 @@ class APIConfig:
     TMDB_BASE_URL: str = 'https://api.themoviedb.org/3'
     TMDB_IMAGE_BASE_URL: str = 'https://image.tmdb.org/t/p/w500'
     TMDB_BACKDROP_BASE_URL: str = 'https://image.tmdb.org/t/p/w1280'
-    
+    EMNEX_ANIME_API_KEY: str = os.getenv('EMNEX_ANIME_API_KEY', '')
+    EMNEX_ANIME_BASE_URL: str = os.getenv(
+        'EMNEX_ANIME_BASE_URL', 'https://api.emnexanime.site'
+    )
+    # Arabic subtitles for anime whose stream has none (arabic_subtitles.py); each is optional
+    SUBDL_API_KEY: str = os.getenv('SUBDL_API_KEY', '')
+    OPENSUBTITLES_API_KEY: str = os.getenv('OPENSUBTITLES_API_KEY', '')
+    OPENSUBTITLES_USERNAME: str = os.getenv('OPENSUBTITLES_USERNAME', '')
+    OPENSUBTITLES_PASSWORD: str = os.getenv('OPENSUBTITLES_PASSWORD', '')
+    DEEPL_API_KEY: str = os.getenv('DEEPL_API_KEY', '')
+
     # Request timeout in seconds
     REQUEST_TIMEOUT: int = 10
     

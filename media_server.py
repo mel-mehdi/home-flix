@@ -18,9 +18,13 @@ from database import init_db, tmdb_poster_url, tmdb_backdrop_url
 from db_service import DatabaseService
 from config import api_config, cache_config, server_config, pagination_config, get_embed_sources
 from utils import cache_manager, make_api_request, measure_time
+from anime_catalog import AnimeCatalog, TV_GENRES, MOVIE_GENRES, SORTS
+from emnex_api import EmnexAnimeClient, EmnexAnimeError
+import source_health
+import arabic_subtitles
 from functools import lru_cache
 from typing import List, Dict, Any, Optional
-from urllib.parse import urlparse, quote
+from urllib.parse import urlparse, quote, urlencode
 
 # Configure logging
 logging.basicConfig(
@@ -231,6 +235,12 @@ else:
     # In the background so a slow or offline TMDB doesn't delay startup
     threading.Thread(target=_check_tmdb_token, daemon=True).start()
 
+if not api_config.EMNEX_ANIME_API_KEY:
+    logger.warning(
+        "EMNEX_ANIME_API_KEY is not set: EmnexAnime metadata and streaming routes "
+        "will return 503 until it is configured."
+    )
+
 # Initialize database on startup
 init_db()
 
@@ -359,72 +369,64 @@ def _populate_image_cache(items: List[Dict[str, Any]], media_type: str):
                 logger.error(f"Error populating cache for {current_type} {tmdb_id}: {e}")
 
 
-def _allows_framing(headers: Dict[str, str]) -> bool:
-    """Return True if the response headers indicate the resource can be framed.
-
-    Checks X-Frame-Options and Content-Security-Policy frame-ancestors.
-    """
-    xfo = headers.get('x-frame-options') or headers.get('X-Frame-Options')
-    if xfo:
-        xfo_val = xfo.lower()
-        if 'deny' in xfo_val or 'sameorigin' in xfo_val:
-            return False
-    csp = headers.get('content-security-policy') or headers.get('Content-Security-Policy')
-    if csp and 'frame-ancestors' in csp:
-        try:
-            # Parse frame-ancestors directive
-            parts = [p.strip() for p in csp.split(';')]
-            fa = [p for p in parts if p.startswith('frame-ancestors')]
-            if fa:
-                fa_vals = fa[0].split()[1:]
-                # If frame-ancestors contains * or 'self', allow; otherwise block
-                if any(v == '*' or "'self'" in v or 'self' in v for v in fa_vals):
-                    return True
-                return False
-        except Exception:
-            # If parsing fails, be conservative and disallow
-            return False
-    return True
-
-
 @lru_cache(maxsize=1)
 def _embed_hosts() -> frozenset:
-    """Hosts of our own embed sources: the only ones /embed_check may contact"""
+    """Hosts of our own embed sources: the only ones the health checks may contact"""
     urls = (get_embed_sources('movie', '0') + get_embed_sources('tv', '0')
             + get_embed_sources('episode', '0', 1, 1))
     return frozenset(urlparse(u).hostname for u in urls)
 
 
+def _is_embed_url(url: str) -> bool:
+    parsed = urlparse(url)
+    return parsed.scheme == 'https' and parsed.hostname in _embed_hosts()
+
+
+def _is_own_anime_player(url: str) -> bool:
+    """Source 1 for anime: /watch/emnex/... on this site (absolute or relative)"""
+    parsed = urlparse(url)
+    same_site = not parsed.netloc or parsed.netloc == request.host
+    return same_site and parsed.path.startswith('/watch/emnex/')
+
+
+@app.route('/api/sources/health', methods=['GET', 'POST'])
+def api_sources_health():
+    """Health of the player's sources (see source_health.py for the states).
+
+    POST {"urls": [...]}: checks the player's sources for one title, in parallel and cached;
+    returns {"results": {url: {state, status, ms, note, checked_at}}}. Only our own embed
+    sites and HomeFlix's anime player are accepted, so this can't fetch arbitrary URLs.
+    GET: what is known right now about every site, without checking anything.
+    """
+    if request.method == 'GET':
+        return jsonify({'sites': source_health.known_sites(),
+                        'emnexanime': source_health.emnex_breaker.status()})
+
+    urls = (request.get_json(silent=True) or {}).get('urls')
+    if not isinstance(urls, list) or not urls or len(urls) > 20 or not all(isinstance(u, str) for u in urls):
+        return jsonify({'error': 'send {"urls": [...]} with 1 to 20 source URLs'}), 400
+    embed_urls = [u for u in urls if _is_embed_url(u)]
+    own = {u: source_health.emnex_breaker.status for u in urls if _is_own_anime_player(u)}
+    results = source_health.check_many(embed_urls, own)
+    for url in urls:
+        results.setdefault(url, {'state': 'unknown', 'note': 'not a known source'})
+    return jsonify({'results': results})
+
+
 @app.route('/embed_check', methods=['POST'])
 def embed_check():
-    """Simple endpoint to test whether an embed url allows framing.
+    """Older single-source check: { "url": "https://..." } -> { url, allows, status_code, state }.
 
-    Expects JSON: { "url": "https://..." }
-    Returns JSON: { "url": "...", "allows": true/false, "status_code": int }
+    The player now uses /api/sources/health; this stays for anything still calling it.
     """
-    try:
-        data = request.get_json(silent=True) or {}
-        url = data.get('url')
-        if not url:
-            return jsonify({'error': 'missing url'}), 400
-
-        # Only check our own embed sources, so this can't be used to fetch arbitrary URLs
-        parsed = urlparse(url)
-        if parsed.scheme != 'https' or parsed.hostname not in _embed_hosts():
-            return jsonify({'error': 'url is not a known embed source'}), 400
-
-        # Use HEAD first to be lighter; follow redirects but capture final headers
-        try:
-            resp = requests.head(url, allow_redirects=True, timeout=5)
-        except Exception:
-            # Fallback to GET if HEAD fails (some hosts don't support HEAD)
-            resp = requests.get(url, allow_redirects=True, timeout=5)
-
-        allows = _allows_framing({k.lower(): v for k, v in resp.headers.items()})
-        return jsonify({'url': url, 'allows': allows, 'status_code': resp.status_code})
-    except Exception as e:
-        logger.error(f"Error in embed_check: {e}")
-        return jsonify({'error': str(e)}), 500
+    url = (request.get_json(silent=True) or {}).get('url')
+    if not url:
+        return jsonify({'error': 'missing url'}), 400
+    if not _is_embed_url(url):
+        return jsonify({'error': 'url is not a known embed source'}), 400
+    result = source_health.check_url(url)
+    return jsonify({'url': url, 'allows': result['state'] != 'refused',
+                    'status_code': result.get('status'), 'state': result['state']})
 
 @app.route('/favicon.ico')
 def favicon():
@@ -529,6 +531,354 @@ def top_rated():
         logger.error(f"Error in top_rated: {e}")
         return f"Error loading the top list: {e}", 500
 
+anime_catalog = AnimeCatalog(
+    fetch=lambda url, params: get_cached_tmdb_data(url, str(params) if params else ""),
+    base_url=api_config.TMDB_BASE_URL,
+    poster_base=api_config.TMDB_IMAGE_BASE_URL,
+    backdrop_base=api_config.TMDB_BACKDROP_BASE_URL,
+)
+
+emnex_client = EmnexAnimeClient()
+
+
+def _emnex_error_response(exc: EmnexAnimeError):
+    logger.warning("EmnexAnime API error: %s", exc)
+    return jsonify({'error': str(exc)}), exc.status_code
+
+
+def _emnex_unavailable(exc: EmnexAnimeError):
+    """Source 1 has no stream (episode missing, or EmnexAnime down): a page that tells
+    HomeFlix's player to move to the next source, instead of a raw error"""
+    logger.warning("EmnexAnime stream unavailable: %s", exc)
+    return render_template('emnex_missing.html'), 502
+
+
+@app.route('/api/emnex/<path:endpoint>')
+def api_emnex_proxy(endpoint):
+    """Proxy allowlisted EmnexAnime metadata and streaming endpoints."""
+    endpoint = endpoint.strip('/')
+    allowed = (
+        'home', 'trending', 'popular', 'recent', 'seasonal', 'genres', 'schedule',
+        'genre/', 'anime/', 'search/', 'servers/', 'sources/',
+    )
+    if not endpoint or not endpoint.startswith(allowed):
+        return jsonify({'error': 'Unsupported EmnexAnime endpoint'}), 404
+
+    try:
+        payload = emnex_client.get(f"/api/{endpoint}", request.args.to_dict())
+        return jsonify(payload)
+    except EmnexAnimeError as exc:
+        return _emnex_error_response(exc)
+
+
+@app.route('/watch/emnex/<int:anilist_id>/<int:episode_number>')
+def watch_emnex_episode(anilist_id, episode_number):
+    """Resolve an EmnexAnime HLS source and render it with hls.js."""
+    track_type = request.args.get('type', 'sub')
+    if track_type not in ('sub', 'dub'):
+        track_type = 'sub'
+    provider = request.args.get('provider')
+
+    params = {'type': track_type}
+    if provider:
+        params['provider'] = provider
+
+    path = f"/api/sources/{anilist_id}/{episode_number}"
+    try:
+        source = emnex_client.get(path, params)
+        if not source.get('hls'):
+            raise EmnexAnimeError('EmnexAnime did not return a playable HLS source')
+    except EmnexAnimeError as exc:
+        if params == {'type': 'sub'}:
+            return _emnex_unavailable(exc)
+        # A server or dub this episode doesn't have (often a choice saved on another
+        # episode): fall back to the default subbed stream
+        logger.info("EmnexAnime %s %s failed (%s); using the default stream", path, params, exc)
+        try:
+            source = emnex_client.get(path, {'type': 'sub'})
+        except EmnexAnimeError as exc2:
+            return _emnex_unavailable(exc2)
+        track_type = 'sub'
+
+    hls_url = source.get('hls')
+    if not hls_url:
+        return _emnex_unavailable(EmnexAnimeError('EmnexAnime did not return a playable HLS source'))
+
+    return render_template(
+        'emnex_player.html',
+        hls_url=hls_url,
+        subtitles=source.get('subtitles') or [],
+        intro=source.get('intro') or {},
+        outro=source.get('outro') or {},
+        provider=source.get('provider') or 'EmnexAnime',
+        track_type=source.get('type') or track_type,
+        poster=source.get('image') or '',
+        title=f'Anime - Episode {episode_number}',
+        # The settings menu lists this episode's servers (/api/emnex/servers/...)
+        anilist_id=anilist_id,
+        episode_number=episode_number,
+        # For finding Arabic subtitles when the stream has none (/api/subtitles/arabic)
+        arabic_lookup=_arabic_lookup_params(source.get('subtitles') or []),
+    )
+
+
+def _arabic_lookup_params(subtitles: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """What the player sends to /api/subtitles/arabic, or None when there is nothing to look up:
+    the stream already has Arabic, or the TMDB title is unknown (Source 1 opened directly)."""
+    if any((s.get('lang') or '').lower().startswith('arabic') for s in subtitles):
+        return None
+    kind = request.args.get('kind')
+    tmdb_id = request.args.get('tmdb', type=int)
+    if kind not in ('tv', 'movie') or not tmdb_id:
+        return None
+    params = {'tmdb': tmdb_id, 'kind': kind}
+    if kind == 'tv':
+        params.update(s=request.args.get('s', type=int), e=request.args.get('e', type=int))
+    english = _english_subtitle(subtitles)
+    if english:
+        params['en'] = english
+    return params
+
+
+def _english_subtitle(subtitles: List[Dict[str, Any]]) -> Optional[str]:
+    """The full English track to translate (not "Signs & Songs", "Forced" or "SDH" tracks)"""
+    english = [s for s in subtitles if (s.get('lang') or '').lower().startswith('english') and s.get('url')]
+    full = [s for s in english if not re.search(r'sign|song|forced|sdh', s.get('lang') or '', re.I)]
+    best = (full or english or [None])[0]
+    return best['url'] if best else None
+
+
+@app.route('/api/subtitles/arabic')
+def api_arabic_subtitles():
+    """Finds an Arabic subtitle track for an anime episode (arabic_subtitles.py).
+
+    Query: tmdb, kind (tv/movie), s and e for episodes (TMDB numbering), and en, the stream's
+    English subtitle file to translate when no Arabic file exists (EmnexAnime addresses only).
+    Optional: source=subdl|opensubtitles|deepl for that version only (picked in the player),
+    prefer=<source> to try that one first (the viewer's usual choice).
+    Returns {"track": {id, label, source, url} or null, "versions": [{source, label, state}]},
+    state being loaded / available / none. Can take several seconds the first time for an
+    episode; after that it is stored.
+    """
+    kind = request.args.get('kind')
+    tmdb_id = request.args.get('tmdb', type=int)
+    season, episode = request.args.get('s', type=int), request.args.get('e', type=int)
+    if kind not in ('tv', 'movie') or not tmdb_id or (kind == 'tv' and not (season and episode)):
+        return jsonify({'error': 'needs tmdb, kind, and s and e for an episode'}), 400
+    english = request.args.get('en')
+    emnex_host = urlparse(api_config.EMNEX_ANIME_BASE_URL).hostname
+    if english and not (urlparse(english).scheme == 'https' and urlparse(english).hostname == emnex_host):
+        english = None  # only EmnexAnime's own subtitle files are fetched, never any other address
+    ep = arabic_subtitles.Episode(kind=kind, tmdb_id=tmdb_id, season=season, episode=episode)
+    try:
+        track = arabic_subtitles.find_arabic_track(ep, english, source=request.args.get('source'),
+                                                   prefer=request.args.get('prefer'))
+        versions = arabic_subtitles.versions(ep, english)
+    except Exception as exc:  # a failed lookup must not break the player
+        logger.warning("Arabic subtitle lookup failed for %s: %s", ep.key, exc)
+        track, versions = None, []
+    return jsonify({'track': track, 'versions': versions})
+
+
+@app.route('/subtitles/<int:track_id>.vtt')
+def subtitle_file(track_id):
+    """A stored subtitle track (arabic_subtitles.py) as WebVTT, for signed-in viewers"""
+    vtt = arabic_subtitles.track_vtt(track_id)
+    if vtt is None:
+        abort(404)
+    response = Response(vtt, mimetype='text/vtt')
+    response.headers['Cache-Control'] = 'private, max-age=86400'
+    return response
+
+
+def _emnex_anime_match(tmdb_id, kind: str, season: int = 1, episode: int = 1):
+    """Finds the EmnexAnime (AniList) entry and episode for a TMDB anime title.
+
+    TMDB and AniList cut shows differently: TMDB may keep one long season (One Piece,
+    Frieren) or put several AniList entries in one season (JoJo's Stone Ocean). So the
+    TMDB episode is counted from the start of the show, then walked along AniList's
+    sequel links from the first season, entry by entry. Sequels can be TV or web (ONA)
+    releases; side stories are not sequels, so they are never counted.
+    The first season must come out the same year as the show on TMDB (one year apart
+    at most), which keeps a different show with a similar name from being played.
+    Returns (anilist_id, episode_number) or None when the title is not anime or not found.
+    """
+    if not api_config.EMNEX_ANIME_API_KEY or not tmdb_id:
+        return None
+    details = _tmdb_details(tmdb_id, kind)
+    if not _is_anime(details):
+        return None
+
+    if kind == 'movie':
+        names = [details.get('title'), details.get('original_title')]
+        year = (details.get('release_date') or '')[:4]
+        wanted_formats = ('MOVIE',)
+    else:
+        names = [details.get('name'), details.get('original_name')]
+        year = (details.get('first_air_date') or '')[:4]
+        wanted_formats = _EMNEX_SERIES_FORMATS
+    if not year.isdigit():
+        return None
+
+    def year_gap(item):
+        return abs((item.get('year') or 0) - int(year))
+
+    first = None
+    for name in filter(None, dict.fromkeys(names)):
+        try:
+            found = emnex_client.get(f"/api/search/{quote(name, safe='')}").get('items') or []
+        except EmnexAnimeError as exc:
+            logger.warning("EmnexAnime search failed for %r: %s", name, exc)
+            return None
+        candidates = [i for i in found if i.get('id') and i.get('format') in wanted_formats
+                      and i.get('status') in ('FINISHED', 'RELEASING') and year_gap(i) <= 1]
+        if candidates:
+            # Same year first, then TV over web releases, then the best known
+            first = min(candidates, key=lambda i: (year_gap(i), i.get('format') != 'TV',
+                                                   -(i.get('popularity') or 0)))
+            break
+    if not first:
+        return None
+    if kind == 'movie':
+        return first['id'], 1
+
+    seasons = [s for s in details.get('seasons') or [] if s.get('season_number', 0) > 0]
+    remaining = sum(s.get('episode_count') or 0 for s in seasons if s['season_number'] < season) + episode
+    entry_id = first['id']
+    for _ in range(40):  # a long chain (One Piece is one entry; JoJo is nine)
+        entry = emnex_client.get(f"/api/anime/{entry_id}")
+        if entry.get('status') == 'NOT_YET_RELEASED':
+            return None
+        count = entry.get('episodes')
+        if not count or remaining <= count:  # no count = still airing, so it is the last entry
+            return entry_id, remaining
+        remaining -= count
+        entry_id = _emnex_next_season(entry)
+        if not entry_id:
+            return None
+    return None
+
+
+_EMNEX_SERIES_FORMATS = ('TV', 'TV_SHORT', 'ONA')
+
+
+def _tmdb_details(tmdb_id, kind: str) -> Dict[str, Any]:
+    return get_cached_tmdb_data(f"{api_config.TMDB_BASE_URL}/{'movie' if kind == 'movie' else 'tv'}/{tmdb_id}", "")
+
+
+def _is_anime(details: Dict[str, Any]) -> bool:
+    """Japanese animation on TMDB (genre 16 = Animation)"""
+    genre_ids = {g.get('id') for g in details.get('genres') or []}
+    return 16 in genre_ids and details.get('original_language') == 'ja'
+
+
+def _emnex_next_season(entry: Dict[str, Any], hops: int = 3) -> Optional[int]:
+    """The next season after an AniList entry: its sequel, skipping films and specials
+    in between (Demon Slayer: season 1 → Mugen Train film → Mugen Train TV arc)."""
+    sequels = sorted((r for r in entry.get('relations') or []
+                      if r.get('relation') == 'SEQUEL' and r.get('id')),
+                     key=lambda r: (r.get('format') not in _EMNEX_SERIES_FORMATS, r.get('year') or 9999))
+    for sequel in sequels:
+        if sequel.get('format') in _EMNEX_SERIES_FORMATS:
+            return sequel['id']
+        if hops > 0:
+            nxt = _emnex_next_season(emnex_client.get(f"/api/anime/{sequel['id']}"), hops - 1)
+            if nxt:
+                return nxt
+    return None
+
+
+def add_emnex_source(embed_sources: List[str], tmdb_id, kind: str, season: int = 1, episode: int = 1) -> List[str]:
+    """Puts the EmnexAnime HLS player first in an anime's source list; other titles are unchanged.
+
+    Finding the AniList entry can take several EmnexAnime calls (one per season for a long
+    show), so it happens when Source 1 loads (/watch/emnex/tmdb/...), not here: the player
+    page opens at once. The address is relative, so it keeps the page's own https.
+    """
+    if not api_config.EMNEX_ANIME_API_KEY or not tmdb_id:
+        return embed_sources
+    if source_health.emnex_breaker.is_paused():  # out of quota or down: don't offer it
+        return embed_sources
+    try:
+        if not _is_anime(_tmdb_details(tmdb_id, kind)):
+            return embed_sources
+    except Exception as exc:  # the regular sources must still load
+        logger.warning("TMDB lookup failed for %s %s: %s", kind, tmdb_id, exc)
+        return embed_sources
+    kind = 'movie' if kind == 'movie' else 'tv'
+    return [f"/watch/emnex/tmdb/{kind}/{tmdb_id}/{season}/{episode}", *embed_sources]
+
+
+@app.route('/watch/emnex/tmdb/<kind>/<int:tmdb_id>/<int:season>/<int:episode>')
+def watch_emnex_tmdb(kind, tmdb_id, season, episode):
+    """Source 1 for an anime: finds its AniList entry and episode, then opens that stream.
+
+    When EmnexAnime doesn't have it, HomeFlix's player is told to move to the next source.
+    """
+    if kind not in ('tv', 'movie'):
+        abort(404)
+    try:
+        match = _emnex_anime_match(tmdb_id, kind, season, episode)
+    except Exception as exc:
+        logger.warning("EmnexAnime lookup failed for TMDB %s %s S%sE%s: %s", kind, tmdb_id, season, episode, exc)
+        match = None
+    if not match:
+        return render_template('emnex_missing.html'), 404
+    anilist_id, episode_number = match
+    # The TMDB title and episode go along: subtitle sites search by them (Arabic subtitles)
+    query = request.args.to_dict()
+    query.update(tmdb=tmdb_id, kind=kind)
+    if kind == 'tv':
+        query.update(s=season, e=episode)
+    return redirect(f"/watch/emnex/{anilist_id}/{episode_number}?{urlencode(query)}")
+
+@app.route('/anime')
+@measure_time
+def anime():
+    """Anime page: latest episodes, this season, top rated and movies (Japanese animation on TMDB)"""
+    try:
+        sections = anime_catalog.home()
+        return render_template('anime.html', tv_genres=TV_GENRES, movie_genres=MOVIE_GENRES, **sections)
+    except Exception as e:
+        logger.error(f"Error in anime: {e}")
+        return f"Error loading the anime page: {e}", 500
+
+
+@app.route('/api/anime/browse')
+def api_anime_browse():
+    """One page of the Anime page's Browse grid: ?kind=tv|movie&sort=popular|top|new&genre=<TMDB id>&page=N"""
+    kind = request.args.get('kind', 'tv')
+    sort = request.args.get('sort', 'popular')
+    genre = request.args.get('genre', '')
+    page = request.args.get('page', 1, type=int)
+    allowed_genres = {g for g, _ in (TV_GENRES if kind == 'tv' else MOVIE_GENRES)}
+    if kind not in ('tv', 'movie') or sort not in SORTS or page < 1 or (genre and genre not in allowed_genres):
+        return {'error': 'kind must be tv or movie, sort one of popular/top/new, page at least 1'}, 400
+    return anime_catalog.browse(kind, sort, genre, page)
+
+
+@app.route('/anime/open/<kind>/<int:tmdb_id>')
+def anime_open(kind, tmdb_id):
+    """Opens an anime card. HomeFlix pages use IMDb IDs, so the TMDB ID is looked up only on click.
+
+    ?play=1 goes straight to the player; with ?s=&e= it opens that episode.
+    """
+    if kind not in ('tv', 'movie'):
+        abort(404)
+    imdb_id = get_imdb_id(tmdb_id, kind)
+    if not imdb_id:
+        return ("This title has no IMDb ID on TMDB yet, so HOME FLIX can't open it. "
+                "New shows usually get one within a few days."), 404
+    play = request.args.get('play') == '1'
+    if kind == 'movie':
+        return redirect(f'/watch/movie/{imdb_id}' if play else f'/movie/{imdb_id}')
+    if play:
+        season = request.args.get('s', 1, type=int)
+        episode = request.args.get('e', 1, type=int)
+        return redirect(f'/watch/series/{imdb_id}/{season}/{episode}')
+    return redirect(f'/series/{imdb_id}')
+
+
 @app.route('/load_more_movies/<int:page>')
 def load_more_movies(page):
     """Load more movies for AJAX"""
@@ -585,6 +935,7 @@ def watch_movie(imdb_id):
         
         # Generate multiple embed sources using config
         embed_sources = get_embed_sources('movie', tmdb_id or imdb_id)
+        embed_sources = add_emnex_source(embed_sources, tmdb_id, 'movie')
         embed_url = embed_sources[0] if embed_sources else ""
         
         return render_template('player.html', 
@@ -732,11 +1083,27 @@ def movie_details(imdb_id):
             movie = db_service.get_movie_by_imdb_id(imdb_id)
             my_list = db_service.get_my_list()  # Get My List items
         
-        if not movie:
-            return "Movie not found", 404
-        
-        movie_dict = movie.to_dict()
-        tmdb_id = movie.tmdb_id
+        if movie:
+            movie_dict = movie.to_dict()
+        else:
+            # Not in the catalogue (e.g. an anime movie opened from the Anime page): build it from TMDB
+            find_data = get_cached_tmdb_data(f"{api_config.TMDB_BASE_URL}/find/{imdb_id}",
+                                             str({'external_source': 'imdb_id'}))
+            movie_results = find_data.get('movie_results', [])
+            if not movie_results:
+                return "Movie not found", 404
+            found = movie_results[0]
+            release_date = found.get('release_date') or ''
+            movie_dict = {
+                'type': 'movie', 'imdb_id': imdb_id, 'id': imdb_id, 'tmdb_id': found.get('id'),
+                'title': found.get('title'), 'overview': found.get('overview'),
+                'release_date': release_date, 'year': release_date[:4], 'rating': None, 'duration': None,
+                'genres': [], 'poster_url': tmdb_poster_url(found.get('poster_path')),
+                'backdrop_url': tmdb_backdrop_url(found.get('backdrop_path')),
+                'vote_average': found.get('vote_average'), 'popularity': found.get('popularity'),
+                'quality': 'HD', 'is_trending': False,
+            }
+        tmdb_id = movie_dict.get('tmdb_id')
         
         # Fetch detailed information from TMDB
         if tmdb_id:
@@ -880,8 +1247,9 @@ def watch_episode(imdb_id, season_number, episode_number):
         
         # Generate multiple embed sources using config
         embed_sources = get_embed_sources('episode', tmdb_id or imdb_id, season_number, episode_number)
+        embed_sources = add_emnex_source(embed_sources, tmdb_id, 'tv', season_number, episode_number)
         embed_url = embed_sources[0] if embed_sources else ""
-        
+
         return render_template('player.html',
                              embed_url=embed_url,
                              embed_sources=embed_sources,

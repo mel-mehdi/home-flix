@@ -47,6 +47,9 @@
                     onload="typeof hideLoading === 'function' && hideLoading()"
                     onerror="typeof showError === 'function' && showError()"></iframe>
 
+            <!-- Arabic subtitles drawn over sources that report their playback time (see "Arabic subtitles") -->
+            <div class="arabic-overlay" id="arabicOverlay" dir="rtl" lang="ar" hidden></div>
+
             <!-- Catches the second click of a double-click on the video (see dblclickCatcher in the script) -->
             <div class="dblclick-catcher" id="dblclickCatcher" aria-hidden="true"></div>
 
@@ -130,7 +133,7 @@
                                     <span class="source-tag source-tag-playing">Playing</span>
                                     <span class="source-tag source-tag-themed" hidden>Netflix style</span>
                                 </span>
-                                <span class="source-domain">{{ source.split('/')[2] }}</span>
+                                <span class="source-domain">{{ 'HomeFlix anime player' if source.startswith('/') else source.split('/')[2] }}</span>
                             </span>
                             <span class="source-status" data-status="unknown">
                                 <span class="status-dot"></span>
@@ -140,6 +143,28 @@
                     </li>
                     {% endfor %}
                 </ul>
+
+                {% if tmdb_id %}
+                <!-- Arabic subtitles for any video (see "Arabic subtitles" in the script) -->
+                <section class="arabic-subs" aria-labelledby="arabicSubsTitle">
+                    <div class="arabic-subs-row">
+                        <span class="arabic-subs-title" id="arabicSubsTitle">Arabic subtitles</span>
+                        <button type="button" class="arabic-subs-toggle" id="arabicToggle" aria-pressed="true"
+                                onclick="toggleArabicSubtitles()">On</button>
+                    </div>
+                    <p class="arabic-subs-status" id="arabicStatus">Looking for Arabic subtitles…</p>
+                    <div class="arabic-subs-row" id="arabicTimingRow" hidden>
+                        <span class="arabic-subs-label">Timing</span>
+                        <span class="arabic-subs-steps">
+                            <button type="button" class="arabic-subs-step" onclick="shiftArabicSubtitles(-0.5)"
+                                    aria-label="Show subtitles half a second earlier">−0.5 s</button>
+                            <span class="arabic-subs-offset" id="arabicOffset">0 s</span>
+                            <button type="button" class="arabic-subs-step" onclick="shiftArabicSubtitles(0.5)"
+                                    aria-label="Show subtitles half a second later">+0.5 s</button>
+                        </span>
+                    </div>
+                </section>
+                {% endif %}
 
                 <details class="source-help">
                     <summary>
@@ -176,7 +201,8 @@
         const season = {% if season is defined and season is not none %}{{ season|int }}{% else %}null{% endif %};
         const episode = {% if episode is defined and episode is not none %}{{ episode|int }}{% else %}null{% endif %};
         const seriesTitle = {{ (series_title or title)|tojson }};
-        const embedSources = {{ (embed_sources or [])|tojson }};
+        // HomeFlix's own anime player is given as a same-site path (/watch/emnex/...)
+        const embedSources = {{ (embed_sources or [])|tojson }}.map(src => new URL(src, location.href).href);
 
         // Hosts allowed to send us player events: the hosts of our own sources
         const sourceHosts = embedSources
@@ -217,7 +243,11 @@
             const params = url.searchParams;
             const start = Math.floor(startAt || 0);
 
-            if (host.includes('vidlink')) {
+            if (url.origin === location.origin && url.pathname.startsWith('/watch/emnex/')) {
+                // HomeFlix's own anime player (templates/emnex_player.html). Always set,
+                // even at 0, because supportsStartAt looks for a changed URL.
+                params.set('startAt', start);
+            } else if (host.includes('vidlink')) {
                 // Documented on vidlink.pro
                 params.set('primaryColor', NETFLIX_RED);
                 params.set('secondaryColor', NETFLIX_TRACK);
@@ -259,6 +289,7 @@
             const label = document.getElementById('currentSourceLabel');
             if (label) label.textContent = `Source ${index + 1}`;
             updateReportButton();
+            updateArabicUI();  // what this source can do with Arabic subtitles
         }
 
         // ---- Auto-hiding top bar -------------------------------------------------
@@ -286,29 +317,37 @@
         // Clicks inside the source's iframe never reach this page. The first click
         // only shows up as the window losing focus to the iframe, so for a moment
         // after it a transparent layer covers the video to catch a second click.
-        // Otherwise focus stays in the source's player, so its own keys (space,
-        // arrows...) keep working; F and the next double-click only work here once
-        // focus is back on this page (after a double-click or a click outside the video).
+        // Focus then comes back to this page, so F and the next double-click work.
+        // A second click into the source's player without the pointer leaving it
+        // means its own menus are in use (captions, quality...): focus then stays
+        // there, because taking it back would close an open dropdown.
         const DOUBLE_CLICK_MS = 400;
         let catcherTimeout;
-        function closeDblclickCatcher() {
+        let clicksInSource = 0;  // clicks into the source's player since the pointer was last on this page
+        function closeDblclickCatcher(refocus) {
             clearTimeout(catcherTimeout);
             document.getElementById('dblclickCatcher').classList.remove('active');
+            if (!refocus) return;
+            window.focus();
+            document.getElementById('playerContainer').focus({ preventScroll: true });
         }
         window.addEventListener('blur', () => {
             setTimeout(() => {
                 if (document.activeElement !== document.getElementById('videoIframe')) return;
+                clicksInSource++;
                 document.getElementById('dblclickCatcher').classList.add('active');
                 clearTimeout(catcherTimeout);
-                catcherTimeout = setTimeout(closeDblclickCatcher, DOUBLE_CLICK_MS);
+                catcherTimeout = setTimeout(() => closeDblclickCatcher(clicksInSource === 1), DOUBLE_CLICK_MS);
             }, 0);
+        });
+        document.addEventListener('mousemove', (e) => {
+            // The catcher sits over the video, so moving over it is still "in the source"
+            if (e.target.id !== 'dblclickCatcher') clicksInSource = 0;
         });
         document.getElementById('dblclickCatcher').addEventListener('mousedown', (e) => {
             e.preventDefault();
-            closeDblclickCatcher();
-            // Bring focus back to this page so F can leave fullscreen
-            window.focus();
-            document.getElementById('playerContainer').focus({ preventScroll: true });
+            clicksInSource = 0;
+            closeDblclickCatcher(true);
             toggleFullscreen();
         });
 
@@ -337,13 +376,18 @@
             if (typeof message === 'string') {
                 try { message = JSON.parse(message); } catch (e) { return; }
             }
-            if (!message || message.type !== 'PLAYER_EVENT' || !message.data) return;
-
-            const data = message.data;
+            // VidLink sends { type, data: {...} }; VixSrc sends the same fields under "event"
+            // (despite its docs), so both are read
+            const data = message && message.type === 'PLAYER_EVENT' && (message.data || message.event);
+            if (!data || typeof data !== 'object') return;
             const time = Number(data.currentTime);
             const duration = Number(data.duration);
             hasRealPlayerEvents = true;
-            if (Number.isFinite(time) && time >= 0) currentProgress = time;
+            if (Number.isFinite(time) && time >= 0) {
+                currentProgress = time;
+                lastEventTime = time;        // the Arabic overlay counts on from here
+                lastEventAt = Date.now();
+            }
             if (Number.isFinite(duration) && duration > 0) videoDuration = duration;
 
             // The video's clock is running, so this source really plays this title
@@ -614,7 +658,8 @@
         }
 
         // Space, arrows and M belong to the source's player while it has focus;
-        // this page handles F (fullscreen) and Escape (menu) when it has focus.
+        // focus returns here shortly after a single click into it (see Double-click),
+        // so this page handles F (fullscreen) and Escape (menu).
         document.addEventListener('keydown', function(e) {
             if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
                 e.preventDefault();
@@ -623,7 +668,18 @@
             if (e.key === 'Escape') {
                 showControls();
                 hideSourceMenu();
+                return;
             }
+            // HomeFlix's own anime player (Source 1 for anime) is on this site, so its
+            // keys (Space, arrows, M, C...) can be passed on while this page has focus
+            if (document.getElementById('sourceMenu').classList.contains('show')) return;
+            if (e.target.closest && e.target.closest('button, a, input, select, textarea')) return;
+            try {
+                const sourceWindow = document.getElementById('videoIframe').contentWindow;
+                if (typeof sourceWindow.handlePlayerKey === 'function' && sourceWindow.handlePlayerKey(e)) {
+                    e.preventDefault();
+                }
+            } catch (err) { /* another site's player: its keys only work while it has focus */ }
         });
 
         // ---- Loading states -----------------------------------------------------
@@ -659,16 +715,18 @@
         }
 
         // ---- Source status ------------------------------------------------------
-        // The server can only tell whether a site refuses to be framed. It cannot tell
-        // whether the site has this video: vixsrc and vidsrc.su answer 200 even for a
-        // title they don't have. So "Worked" and "Not working" come from this browser
+        // The server checks every source at once (/api/sources/health, cached there):
+        // a site that is down, refuses to be framed, or doesn't have the title.
+        // It cannot tell whether the video plays: vixsrc and vidsrc.su answer 200 even for
+        // a title they don't have. So "Worked" and "Not working" come from this browser
         // (real playback events, and the viewer's own report), remembered per title.
         const STATUS_TEXT = {
             checking: 'Checking…', works: 'Worked', broken: 'Not working',
-            blocked: "Can't embed", unknown: ''
+            blocked: "Can't embed", down: 'Site down', missing: 'Not on this site', unknown: ''
         };
-        const sourceChecks = new Map();  // index -> Promise<boolean usable>, one check per source
-        const blockedSources = new Set();
+        const HEALTH_WAIT_MS = 2500;  // never hold the first video longer than this for the check
+        const sourceHealth = {};      // index -> 'up' | 'down' | 'refused' | 'missing' | 'unknown'
+        let healthRequest = null;
         const historyKey = `homeflix:sources:${imdbId}:${season ?? 0}:${episode ?? 0}`;
 
         function sourceHost(index) {
@@ -698,56 +756,61 @@
             el.querySelector('.status-text').textContent = STATUS_TEXT[status] || '';
         }
 
+        const HEALTH_STATUS = { refused: 'blocked', down: 'down', missing: 'missing' };
         function refreshSourceStatus(index, checking = false) {
-            setSourceStatus(index, viewerVerdict(index)
-                || (blockedSources.has(index) ? 'blocked' : checking ? 'checking' : 'unknown'));
+            setSourceStatus(index, viewerVerdict(index) || HEALTH_STATUS[sourceHealth[index]]
+                || (checking ? 'checking' : 'unknown'));
         }
 
-        // Ask the server whether the source refuses being shown in a frame.
-        // Only an explicit refusal rules a source out: an error or timeout says more
-        // about the server's network than about the source, so it is still tried.
-        function checkSource(index) {
-            if (!sourceChecks.has(index)) {
-                refreshSourceStatus(index, true);
-                const check = fetch('/embed_check', {
+        // One request checks every source; later calls share it
+        function loadSourceHealth() {
+            if (!healthRequest) {
+                embedSources.forEach((_, i) => refreshSourceStatus(i, true));
+                healthRequest = fetch('/api/sources/health', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ url: embedSources[index] })
+                    body: JSON.stringify({ urls: embedSources })
                 })
-                    .then(resp => (resp.ok ? resp.json() : null))
+                    .then(resp => (resp.ok ? resp.json() : { results: {} }))
                     .then(json => {
-                        if (json && json.allows === false) blockedSources.add(index);
-                        return !blockedSources.has(index);
+                        embedSources.forEach((src, i) => {
+                            sourceHealth[i] = (json.results && json.results[src] && json.results[src].state) || 'unknown';
+                        });
                     })
-                    .catch(e => {
-                        console.warn('Embed check failed for', embedSources[index], e);
-                        return true;
-                    })
-                    .then(usable => {
-                        refreshSourceStatus(index);
-                        return usable;
-                    });
-                sourceChecks.set(index, check);
+                    .catch(e => console.warn('Source health check failed', e))
+                    .then(() => embedSources.forEach((_, i) => refreshSourceStatus(i)));
             }
-            return sourceChecks.get(index);
+            return healthRequest;
         }
 
-        // Order to try sources in: ones that worked here first, ones the viewer marked
-        // as not working last; when resuming, ones that can open at a given second first.
+        // Only a site that refuses to be framed is ruled out: a "down" answer can come from
+        // the server's own network, so such a source is still tried, just last.
+        async function checkSource(index) {
+            await loadSourceHealth();
+            return sourceHealth[index] !== 'refused';
+        }
+
+        // Order to try sources in: ones that worked here first; then healthy ones; sites
+        // without the title, down, or marked "not working" by the viewer last.
+        // When resuming, ones that can open at a given second come first within a group.
         function sourceTryOrder() {
             const rank = (i) => {
                 const verdict = viewerVerdict(i);
                 if (verdict === 'broken') return 10;
+                if (sourceHealth[i] === 'down') return 8;
+                if (sourceHealth[i] === 'missing') return 6;
                 return (verdict === 'works' ? 0 : 2) + (resumeFromUrl > 0 && !supportsStartAt(i) ? 1 : 0);
             };
             return embedSources.map((_, i) => i).sort((a, b) => rank(a) - rank(b) || a - b);
         }
 
-        // Return the first source in try order that isn't refused by the site
+        // The first source in try order that isn't refused by the site. The health check
+        // gets HEALTH_WAIT_MS; after that the usual order is used and statuses fill in later.
         async function selectWorkingSource() {
+            showLoading(1);
+            await Promise.race([loadSourceHealth(), new Promise(r => setTimeout(r, HEALTH_WAIT_MS))]);
             for (const i of sourceTryOrder()) {
-                showLoading(i + 1);
-                if (await checkSource(i)) return i;
+                if (sourceHealth[i] !== 'refused') { showLoading(i + 1); return i; }
             }
             return -1;
         }
@@ -803,8 +866,8 @@
                 backdrop.classList.add('show');
             });
             showControls();
-            // Check the remaining sources in the background so every row shows a status
-            embedSources.forEach((_, index) => checkSource(index));
+            // Every row shows a status (one shared check, started here if not yet)
+            loadSourceHealth();
             (menu.querySelector('.source-option.active') || menu.querySelector('.source-option'))?.focus();
         }
 
@@ -845,6 +908,117 @@
             setTimeout(hideLoading, 8000);
         }
 
+        // ---- Arabic subtitles -------------------------------------------------------
+        // HomeFlix finds an Arabic file for the video (/api/subtitles/arabic: SubDL,
+        // OpenSubtitles, or DeepL translation) and shows it where a source allows:
+        //   VidLink/VixSrc/VidFast - drawn over the video, synced to the time they report.
+        //     (VidLink's ?sub_file= only adds the file to its CC menu without turning it on,
+        //     and its menu belongs to another site, so it gets the overlay too.)
+        //   Source 1 (anime player) - in its own menu, nothing to do here
+        // The other sites don't report their time, so lines can't be synced on them.
+        const ARABIC_KEY = 'homeflix:arabic-subtitles';  // 'on' | 'off', this browser only
+        let arabicOn = (() => { try { return localStorage.getItem(ARABIC_KEY) !== 'off'; } catch (e) { return true; } })();
+        let arabicState = 'searching';   // 'searching' | 'found' | 'none'
+        let arabicTrack = null;          // {url, label, source}
+        let arabicCues = [];             // [{start, end, text}] in seconds
+        let arabicOffset = 0;            // seconds; positive = later
+        let lastEventTime = 0;           // last time reported by the source (seconds)
+        let lastEventAt = 0;             // when it was reported (ms)
+
+        function arabicMode(index) {
+            const src = embedSources[index];
+            if (!src) return 'none';
+            if (src.startsWith(location.origin + '/watch/emnex/')) return 'own';
+            const brand = hostBrand(sourceHost(index));
+            return ['vidlink', 'vixsrc', 'vidfast'].includes(brand) ? 'overlay' : 'none';
+        }
+
+        function parseVttCues(text) {
+            const seconds = t => {
+                const parts = t.replace(',', '.').split(':').map(Number);
+                return parts.length === 3 ? parts[0] * 3600 + parts[1] * 60 + parts[2] : parts[0] * 60 + parts[1];
+            };
+            const cues = [];
+            for (const block of text.replace(/\r/g, '').split(/\n\s*\n/)) {
+                const lines = block.split('\n');
+                const timing = lines.findIndex(l => l.includes('-->'));
+                if (timing < 0) continue;
+                const [start, end] = lines[timing].split('-->').map(s => seconds(s.trim().split(/\s+/)[0]));
+                const body = lines.slice(timing + 1).join('\n').replace(/<[^>]+>/g, '').trim();
+                if (body && Number.isFinite(start) && Number.isFinite(end)) cues.push({ start, end, text: body });
+            }
+            return cues;
+        }
+
+        function loadArabicSubtitles() {
+            if (!tmdbId) { arabicState = 'none'; updateArabicUI(); return; }
+            const params = new URLSearchParams({ tmdb: tmdbId, kind: videoType === 'movie' ? 'movie' : 'tv' });
+            if (videoType !== 'movie') { params.set('s', season || 1); params.set('e', episode || 1); }
+            fetch(`/api/subtitles/arabic?${params}`)
+                .then(r => (r.ok ? r.json() : { track: null }))
+                .then(({ track }) => {
+                    if (!track) throw new Error('none');
+                    arabicTrack = track;
+                    return fetch(track.url).then(r => r.text());
+                })
+                .then(text => {
+                    arabicCues = parseVttCues(text);
+                    arabicState = arabicCues.length ? 'found' : 'none';
+                    updateArabicUI();
+                })
+                .catch(() => { arabicState = 'none'; updateArabicUI(); });
+        }
+
+        window.toggleArabicSubtitles = function() {
+            arabicOn = !arabicOn;
+            try { localStorage.setItem(ARABIC_KEY, arabicOn ? 'on' : 'off'); } catch (e) { /* private mode */ }
+            updateArabicUI();
+        };
+
+        window.shiftArabicSubtitles = function(step) {
+            arabicOffset = Math.round((arabicOffset + step) * 10) / 10;
+            updateArabicUI();
+        };
+
+        function updateArabicUI() {
+            const toggle = document.getElementById('arabicToggle');
+            const status = document.getElementById('arabicStatus');
+            if (!toggle || !status) return;
+            toggle.textContent = arabicOn ? 'On' : 'Off';
+            toggle.setAttribute('aria-pressed', String(arabicOn));
+            const mode = arabicMode(currentSourceIndex);
+            const able = embedSources.map((_, i) => i).filter(i => arabicMode(i) === 'overlay')
+                .map(i => `Source ${i + 1}`);
+            let text;
+            if (mode === 'own') text = "Source 1 has its own: ⋮ › Subtitles in its player.";
+            else if (arabicState === 'searching') text = 'Looking for Arabic subtitles…';
+            else if (arabicState === 'none') text = 'No Arabic subtitles found for this video.';
+            else if (!arabicOn) text = `${arabicTrack.label} found, turned off.`;
+            else if (mode === 'overlay') text = `${arabicTrack.label}, shown over this source's video. Turn off the source's own captions (CC) to avoid two lines.`;
+            else text = `${arabicTrack.label} found, but this source can't show it. Try ${able.join(', ') || 'another source'}.`;
+            status.textContent = text;
+            document.getElementById('arabicTimingRow').hidden = !(arabicOn && arabicState === 'found' && mode === 'overlay');
+            document.getElementById('arabicOffset').textContent =
+                `${arabicOffset > 0 ? '+' : ''}${arabicOffset} s`;
+        }
+
+        // The overlay: the source's last reported time, counted on while it plays (at most
+        // 2 s past the last report, so a source that stops reporting doesn't run ahead)
+        function arabicLineNow() {
+            const sinceReport = isPaused ? 0 : Math.min(2, (Date.now() - lastEventAt) / 1000);
+            const t = lastEventTime + sinceReport - arabicOffset;
+            const cue = arabicCues.find(c => t >= c.start && t < c.end);
+            return cue ? cue.text : '';
+        }
+        setInterval(() => {
+            const overlay = document.getElementById('arabicOverlay');
+            const show = arabicOn && arabicCues.length && hasRealPlayerEvents
+                && arabicMode(currentSourceIndex) === 'overlay';
+            const line = show ? arabicLineNow() : '';
+            if (overlay.textContent !== line) overlay.textContent = line;
+            overlay.hidden = !line;
+        }, 200);
+
         // ---- Start --------------------------------------------------------------
         window.addEventListener('beforeunload', saveProgress);
 
@@ -852,6 +1026,7 @@
             markThemedSources();
             showControls();
             checkWatchedStatus();
+            loadArabicSubtitles();
             if (resumeFromUrl > 0) {
                 startTrackingFrom(resumeFromUrl);
                 pendingStartAt = resumeFromUrl;
