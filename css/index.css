@@ -2228,92 +2228,63 @@ body {
     padding: 30px 4% 40px;
 }
 
-/* Home page rows: one line of cards that scrolls sideways (drag with the mouse,
-   swipe on touch, shift+wheel or trackpad). Card widths match the old grid. */
-.slider-container.scroll-row {
-    grid-template-columns: none;
-    grid-auto-flow: column;
-    grid-auto-columns: 20vw;
-    overflow-x: auto;
-    overflow-y: hidden;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x proximity;
-    scroll-padding-inline: 1vw;
-    scrollbar-width: none;
-    /* Room on the sides so the hover zoom on the first and last card is not cut off */
-    padding: 2vw 1vw;
-    margin: 0 -1vw;
+/* Home page rows: compact grid, about 8 cards per row on desktop; the page scrolls down.
+   Two-class selectors so these win over the generic .slider-container breakpoints above. */
+.slider-container.home-grid {
+    grid-template-columns: repeat(auto-fill, minmax(10.5vw, 1fr));
+    gap: 1vw;
+    padding: 1.2vw 0;
 }
 
-.slider-container.scroll-row::-webkit-scrollbar {
-    display: none;
+.home-grid .title-card-image {
+    height: auto;
+    aspect-ratio: 16 / 9;
 }
 
-.slider-container.scroll-row > .title-card {
-    scroll-snap-align: start;
+/* Smaller hover controls so they fit on the smaller cards */
+.home-grid .title-card-metadata {
+    padding: 12px 8px 6px;
 }
 
-@media screen and (max-width: 1400px) {
-    .slider-container.scroll-row { grid-auto-columns: 22vw; }
+.home-grid .metadata-top {
+    gap: 5px;
+    margin-bottom: 4px;
+}
+
+.home-grid .title-card-play-button,
+.home-grid .title-card-add-button,
+.home-grid .title-card-like-button,
+.home-grid .title-card-expand-button {
+    width: 24px;
+    height: 24px;
+}
+
+.home-grid .metadata-top svg {
+    width: 13px;
+    height: 13px;
+}
+
+.home-grid .title-card-title {
+    font-size: 12px;
+}
+
+.home-grid .genre-tag {
+    font-size: 10px;
+    padding: 1px 5px;
 }
 
 @media screen and (max-width: 950px) {
-    .slider-container.scroll-row { grid-auto-columns: 32vw; }
+    .slider-container.home-grid { grid-template-columns: repeat(auto-fill, minmax(14vw, 1fr)); gap: 8px; }
 }
 
 @media screen and (max-width: 740px) {
-    .slider-container.scroll-row { grid-auto-columns: 42vw; }
+    .slider-container.home-grid { grid-template-columns: repeat(auto-fill, minmax(21vw, 1fr)); }
 }
 
 @media screen and (max-width: 600px) {
-    .slider-container.scroll-row { grid-auto-columns: 45vw; }
+    .slider-container.home-grid { grid-template-columns: repeat(auto-fill, minmax(29vw, 1fr)); gap: 6px; }
 }
 
-/* Sideways rows load more on their own, so their Load More button stays hidden
-   (home-rows.js still clicks it to run the loader). */
-.slider-container.scroll-row ~ .load-more-button {
-    display: none;
-}
-
-/* Row arrows: shown when the pointer is over the row, hidden at either end */
-.row-arrow {
-    position: absolute;
-    top: 50%;
-    z-index: 20; /* above a hovered card (z-index 10) */
-    width: 44px;
-    height: 44px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: 50%;
-    background: rgba(20, 20, 20, 0.85);
-    color: #fff;
-    cursor: pointer;
-    opacity: 0;
-    transform: translateY(-50%);
-    transition: opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
-}
-
-.row-arrow-prev { left: -18px; }
-.row-arrow-next { right: -18px; }
-
-.row-slider:hover .row-arrow,
-.row-arrow:focus-visible {
-    opacity: 1;
-}
-
-.row-arrow:hover {
-    background: #e50914;
-    border-color: #e50914;
-}
-
-.row-arrow[hidden] {
-    display: none;
-}
-
-/* Touch screens swipe instead; no hover to reveal the arrows */
-@media (hover: none) {
-    .row-arrow { display: none; }
+@media screen and (max-width: 375px) {
+    .slider-container.home-grid { grid-template-columns: repeat(2, 1fr); }
 }

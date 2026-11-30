@@ -183,7 +183,7 @@
                 <h2 class="row-title">Continue Watching</h2>
             </div>
             <div class="row-slider">
-                <div class="slider-container scroll-row" id="continue-watching-slider">
+                <div class="slider-container home-grid" id="continue-watching-slider">
                     {% for item in continue_watching %}
                     {# Clicking goes straight to the player, at the second the viewer stopped #}
                     {% if item.type == 'series' and item.season and item.episode %}
@@ -252,7 +252,7 @@
                 <h2 class="row-title">Trending Now</h2>
             </div>
             <div class="row-slider">
-                <div class="slider-container scroll-row" id="trending-movies-slider">
+                <div class="slider-container home-grid" id="trending-movies-slider">
                     {% for movie in trending_movies %}
                     <div class="title-card" data-title="{{ movie.title }}" data-type="movie" data-id="{{ movie.imdb_id }}" data-tmdb-id="{{ movie.tmdb_id }}" data-genres="{{ movie.genres|join(',') if movie.genres else '' }}">
                         <div class="title-card-image">
@@ -311,7 +311,7 @@
                 <h2 class="row-title">Trending TV Shows</h2>
             </div>
             <div class="row-slider">
-				<div class="slider-container scroll-row" id="trending-series-slider">
+				<div class="slider-container home-grid" id="trending-series-slider">
                     {% for show in trending_series %}
                     <div class="title-card" data-title="{{ show.title }}" data-type="series" data-id="{{ show.imdb_id }}" data-tmdb-id="{{ show.tmdb_id }}" data-genres="{{ show.genres|join(',') if show.genres else '' }}">
 						<div class="title-card-image">
@@ -368,7 +368,7 @@
 				<h2 class="row-title">{% if search_query %}Search Results for "{{ search_query }}"{% else %}Latest Movies{% endif %}</h2>
 			</div>
 			<div class="row-slider">
-				<div class="slider-container scroll-row" id="movies-slider">
+				<div class="slider-container home-grid" id="movies-slider">
 					{% for movie in movies %}
 					<div class="title-card" data-title="{{ movie.title }}" data-type="movie" data-id="{{ movie.imdb_id }}" data-tmdb-id="{{ movie.tmdb_id }}" data-genres="{{ movie.genres|join(',') if movie.genres else '' }}">
 						<div class="title-card-image">
@@ -425,7 +425,7 @@
 				<h2 class="row-title">{% if search_query %}More Search Results{% else %}Popular TV Shows{% endif %}</h2>
             </div>
             <div class="row-slider">
-                <div class="slider-container scroll-row" id="series-slider">
+                <div class="slider-container home-grid" id="series-slider">
                     {% for show in series %}
                     <div class="title-card" data-title="{{ show.title }}" data-type="series" data-id="{{ show.imdb_id }}" data-tmdb-id="{{ show.tmdb_id }}" data-genres="{{ show.genres|join(',') if show.genres else '' }}">
                         <div class="title-card-image">
@@ -485,7 +485,6 @@
     <script src="/static/js/title-cards.js"></script>
     <script src="/static/js/title-info.js"></script>
     <script src="/static/js/content-loader.js"></script>
-    <script src="/static/js/home-rows.js"></script>
     <script src="/static/js/my-list.js"></script>
     <script src="/static/js/watch-mark.js"></script>
     <script src="/static/js/navigation.js"></script>
