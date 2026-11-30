@@ -143,6 +143,8 @@ def get_embed_sources(media_type: str, identifier: str, season: Optional[int] = 
     """
     if media_type == 'movie':
         return [
+            f"https://embedmaster.link/movie/{identifier}",
+            f"https://peachify.net/movie/{identifier}",
             f"https://streamimdb.ru/embed/movie/{identifier}",
             f"https://vidfast.pro/movie/{identifier}?autoPlay=true&nextButton=true&autoNext=true",
             f"https://vidlink.pro/movie/{identifier}",
@@ -157,6 +159,8 @@ def get_embed_sources(media_type: str, identifier: str, season: Optional[int] = 
     elif media_type == 'tv':
         # Sources that need an episode start at S1E1
         return [
+            f"https://embedmaster.link/tv/{identifier}/1/1",
+            f"https://peachify.net/tv/{identifier}/1/1",
             f"https://streamimdb.ru/embed/tv/{identifier}",
             f"https://vidfast.pro/tv/{identifier}?autoPlay=true&nextButton=true&autoNext=true",
             f"https://vidlink.pro/tv/{identifier}/1/1",
@@ -169,6 +173,8 @@ def get_embed_sources(media_type: str, identifier: str, season: Optional[int] = 
         ]
     elif media_type == 'episode' and season is not None and episode is not None:
         return [
+            f"https://embedmaster.link/tv/{identifier}/{season}/{episode}",
+            f"https://peachify.net/tv/{identifier}/{season}/{episode}",
             f"https://streamimdb.ru/embed/tv/{identifier}/{season}/{episode}",
             f"https://vidfast.pro/tv/{identifier}/{season}/{episode}?autoPlay=true&nextButton=true&autoNext=true",
             f"https://vidlink.pro/tv/{identifier}/{season}/{episode}",
