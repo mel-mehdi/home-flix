@@ -1,7 +1,7 @@
-"""Free anime metadata providers for HomeFlix.
+"""Free, metadata-only anime providers for HomeFlix.
 
-AniList is the primary catalog and Kitsu is the fallback. Neither endpoint provides
-anime playback and neither proves that a stream has Arabic audio or subtitles.
+AniList and Kitsu provide catalog/episode metadata, not playable media. Their
+records do not prove that Arabic audio or subtitles are available.
 """
 import time
 from typing import Any, Dict, List, Optional
@@ -150,25 +150,45 @@ class KitsuClient:
         try:
             response = requests.get(
                 f'{api_config.KITSU_API_BASE_URL.rstrip("/")}/anime',
-                params={'filter[text]': query, 'page[limit]': limit},
+                params={
+                    'filter[text]': query,
+                    'page[limit]': limit,
+                    'include': 'mappings',
+                },
                 timeout=self.timeout,
             )
             response.raise_for_status()
             payload = response.json()
         except (requests.RequestException, ValueError) as exc:
-            raise AnimeMetadataError('Kitsu fallback lookup failed') from exc
+            raise AnimeMetadataError('Kitsu anime lookup failed') from exc
 
+        mappings = {
+            str(item.get('id')): item
+            for item in payload.get('included') or []
+            if item.get('type') == 'mappings'
+        }
         normalized = []
         for item in payload.get('data') or []:
             attributes = item.get('attributes') or {}
             titles = attributes.get('titles') or {}
             canonical = attributes.get('canonicalTitle') or titles.get('en') or titles.get('en_jp') or ''
             poster = (attributes.get('posterImage') or {}).get('large')
+            mapped_ids = _kitsu_external_ids(item, mappings)
+            kitsu_id = _numeric_id(item.get('id'))
             normalized.append({
                 'provider': 'kitsu',
-                'id': int(item['id']) if str(item.get('id', '')).isdigit() else item.get('id'),
-                'mal_id': None,
-                'anilist_id': None,
+                'id': kitsu_id,
+                'kitsu_id': kitsu_id,
+                'mal_id': mapped_ids.get('myanimelist/anime'),
+                'anilist_id': mapped_ids.get('anilist/anime'),
+                'provider_ids': {
+                    'kitsu': kitsu_id,
+                    **({'anilist': mapped_ids['anilist/anime']}
+                       if mapped_ids.get('anilist/anime') is not None else {}),
+                    **({'myanimelist': mapped_ids['myanimelist/anime']}
+                       if mapped_ids.get('myanimelist/anime') is not None else {}),
+                },
+                'providers': ['kitsu'],
                 'title': {
                     'romaji': titles.get('en_jp') or canonical,
                     'english': titles.get('en'),
@@ -188,14 +208,86 @@ class KitsuClient:
                 'is_adult': attributes.get('ageRating') in ('R18', 'R18+'),
                 'audio_languages': [],
                 'subtitle_languages': [],
+                'language_availability': _unknown_language_availability(),
+                'playback_available': None,
             })
         normalized = [item for item in normalized if not item['is_adult']]
         cache_manager.set('kitsu', cache_key, normalized)
         return normalized
 
+    def find_by_anilist_id(self, anime: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Find a Kitsu record only when its explicit mapping matches the AniList ID."""
+        titles = anime.get('title') or {}
+        names = [titles.get(key) for key in ('english', 'romaji', 'native')]
+        names.append(anime.get('canonical_title'))
+        seen = set()
+        for name in names:
+            if not name or name.strip().lower() in seen:
+                continue
+            seen.add(name.strip().lower())
+            for candidate in self.search(name, 10):
+                if candidate.get('anilist_id') == anime.get('anilist_id'):
+                    return candidate
+        return None
+
+    def episodes(self, kitsu_id: int, page_size: int = 20) -> List[Dict[str, Any]]:
+        cache_key = f'episodes:{kitsu_id}'
+        cached = cache_manager.get('kitsu', cache_key, 3600)
+        if cached is not None:
+            return cached
+
+        base_url = f'{api_config.KITSU_API_BASE_URL.rstrip("/")}/anime/{kitsu_id}/episodes'
+        episodes = []
+        offset = 0
+        max_pages = 100
+        for _ in range(max_pages):
+            try:
+                response = requests.get(
+                    base_url,
+                    params={'page[limit]': page_size, 'page[offset]': offset},
+                    timeout=self.timeout,
+                )
+                response.raise_for_status()
+                payload = response.json()
+            except (requests.RequestException, ValueError) as exc:
+                raise AnimeMetadataError('Kitsu episode lookup failed') from exc
+
+            page = payload.get('data') or []
+            for item in page:
+                attributes = item.get('attributes') or {}
+                titles = attributes.get('titles') or {}
+                episodes.append({
+                    'id': _numeric_id(item.get('id')),
+                    'number': _numeric_id(attributes.get('number')),
+                    'season_number': _numeric_id(attributes.get('seasonNumber')),
+                    'relative_number': _numeric_id(attributes.get('relativeNumber')),
+                    'title': attributes.get('canonicalTitle')
+                             or titles.get('en_us')
+                             or titles.get('en_jp')
+                             or titles.get('ja_jp'),
+                    'air_date': attributes.get('airdate'),
+                    'duration_minutes': _numeric_id(attributes.get('length')),
+                    'summary': attributes.get('synopsis'),
+                    'thumbnail': (attributes.get('thumbnail') or {}).get('original'),
+                    'source': 'kitsu',
+                    'audio_languages': [],
+                    'subtitle_languages': [],
+                    'language_availability': _unknown_language_availability(),
+                    'playback_available': None,
+                })
+
+            if len(page) < page_size:
+                break
+            offset += len(page)
+        else:
+            raise AnimeMetadataError('Kitsu episode pagination limit reached; roster is unverified')
+
+        cache_manager.set('kitsu', cache_key, episodes)
+        return episodes
+
 
 class AnimeMetadataClient:
-    """Search AniList first and use Kitsu only when AniList fails or has no result."""
+    """Aggregate AniList and Kitsu records, merging only on explicit AniList IDs."""
 
     def __init__(self) -> None:
         self.anilist = AniListClient(timeout=api_config.REQUEST_TIMEOUT)
@@ -203,25 +295,105 @@ class AnimeMetadataClient:
 
     def search(self, query: str, limit: int = 15) -> Dict[str, Any]:
         errors: List[str] = []
+        anilist_results: List[Dict[str, Any]] = []
+        kitsu_results: List[Dict[str, Any]] = []
         try:
-            results = self.anilist.search(query, limit)
-            if results:
-                return {'source': 'anilist', 'results': results, 'fallback': False, 'errors': errors}
-            errors.append('AniList returned no anime')
+            anilist_results = self.anilist.search(query, limit)
+            if not anilist_results:
+                errors.append('AniList returned no anime')
         except AnimeMetadataError as exc:
             errors.append(str(exc))
 
         try:
-            results = self.kitsu.search(query, limit)
-            return {
-                'source': 'kitsu',
-                'results': results,
-                'fallback': True,
-                'errors': errors,
-            }
+            kitsu_results = self.kitsu.search(query, limit)
+            if not kitsu_results:
+                errors.append('Kitsu returned no anime')
         except AnimeMetadataError as exc:
             errors.append(str(exc))
-            return {'source': 'none', 'results': [], 'fallback': True, 'errors': errors}
+
+        results: List[Dict[str, Any]] = []
+        by_anilist_id: Dict[int, Dict[str, Any]] = {}
+        max_results = max(len(anilist_results), len(kitsu_results))
+        for index in range(max_results):
+            for provider_results in (anilist_results, kitsu_results):
+                if index >= len(provider_results):
+                    continue
+                item = dict(provider_results[index])
+                item.setdefault('providers', [item.get('provider')])
+                item.setdefault('provider_ids', {
+                    item.get('provider'): item.get('id')
+                })
+                anilist_id = item.get('anilist_id')
+                existing = by_anilist_id.get(anilist_id) if anilist_id else None
+                if existing:
+                    for provider in item['providers']:
+                        if provider not in existing['providers']:
+                            existing['providers'].append(provider)
+                    existing['provider_ids'].update(item['provider_ids'])
+                    if not existing.get('mal_id') and item.get('mal_id'):
+                        existing['mal_id'] = item['mal_id']
+                elif len(results) < max(1, min(limit, 50)):
+                    results.append(item)
+                    if anilist_id:
+                        by_anilist_id[anilist_id] = item
+
+        source = 'aggregate' if anilist_results and kitsu_results else (
+            'anilist' if anilist_results else 'kitsu' if kitsu_results else 'none'
+        )
+        return {
+            'source': source,
+            'results': results,
+            'fallback': not bool(anilist_results),
+            'errors': errors,
+        }
+
+    def episodes(self, anilist_id: int) -> Optional[Dict[str, Any]]:
+        anime = self.anilist.get(anilist_id)
+        if not anime:
+            return None
+
+        kitsu_anime = self.kitsu.find_by_anilist_id(anime)
+        if not kitsu_anime:
+            return {
+                'anilist_id': anilist_id,
+                'kitsu_id': None,
+                'episodes': [],
+                'expected_episode_count': anime.get('episodes'),
+                'listed_episode_count': 0,
+                'missing_episode_numbers': None,
+                'episode_roster_status': 'unverified',
+                'playback_coverage_status': 'unknown',
+                'language_availability': _unknown_language_availability(),
+                'playback_available': None,
+                'source': None,
+            }
+
+        episodes = self.kitsu.episodes(kitsu_anime['kitsu_id'])
+        expected = anime.get('episodes')
+        episode_numbers = sorted({
+            episode['number'] for episode in episodes
+            if isinstance(episode.get('number'), int) and episode['number'] > 0
+        })
+        finished = anime.get('status') == 'FINISHED'
+        missing = None
+        complete = False
+        if isinstance(expected, int) and expected > 0 and expected <= 10000:
+            missing = sorted(set(range(1, expected + 1)) - set(episode_numbers))
+            complete = finished and not missing and len(episode_numbers) == expected
+
+        return {
+            'anilist_id': anilist_id,
+            'kitsu_id': kitsu_anime['kitsu_id'],
+            'episodes': episodes,
+            'expected_episode_count': expected,
+            'listed_episode_count': len(episode_numbers),
+            'missing_episode_numbers': missing,
+            'episode_roster_status': 'verified_complete' if complete else 'unverified',
+            'playback_coverage_status': 'unknown',
+            'language_availability': _unknown_language_availability(),
+            'playback_available': None,
+            'source': 'kitsu',
+        }
 
 
 def _normalize_anilist_media(item: Dict[str, Any]) -> Dict[str, Any]:
@@ -248,7 +420,44 @@ def _normalize_anilist_media(item: Dict[str, Any]) -> Dict[str, Any]:
         # Explicit values are not inferred from AniList SUB/DUB labels.
         'audio_languages': [],
         'subtitle_languages': [],
+        'language_availability': _unknown_language_availability(),
+        'playback_available': None,
+        'providers': ['anilist'],
+        'provider_ids': {'anilist': item.get('id')},
     }
+
+
+def _unknown_language_availability() -> Dict[str, str]:
+    return {
+        'arabic_dub': 'unknown',
+        'arabic_sub': 'unknown',
+        'english_sub': 'unknown',
+        'japanese_audio': 'unknown',
+    }
+
+
+def _numeric_id(value: Any) -> Optional[int]:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _kitsu_external_ids(
+    anime: Dict[str, Any], included_mappings: Dict[str, Dict[str, Any]]
+) -> Dict[str, int]:
+    mapping_refs = (
+        (anime.get('relationships') or {}).get('mappings') or {}
+    ).get('data') or []
+    external_ids = {}
+    for reference in mapping_refs:
+        mapping = included_mappings.get(str(reference.get('id')))
+        attributes = (mapping or {}).get('attributes') or {}
+        site = attributes.get('externalSite')
+        external_id = _numeric_id(attributes.get('externalId'))
+        if site and external_id is not None:
+            external_ids[site] = external_id
+    return external_ids
 
 
 def _kitsu_rating(value: Optional[str]) -> Optional[float]:

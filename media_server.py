@@ -881,10 +881,10 @@ def api_anime_browse():
 
 @app.route('/api/anime/catalog/search')
 def api_anime_catalog_search():
-    """Free AniList search with Kitsu fallback.
+    """Aggregate free AniList and Kitsu metadata without resolving media.
 
     This route returns catalog metadata only. Audio/subtitle language fields are
-    intentionally empty: SUB/DUB and provider language labels do not prove Arabic.
+    marked unknown: metadata and SUB/DUB labels do not prove Arabic.
     """
     query = request.args.get('q', '').strip()
     limit = request.args.get('limit', 15, type=int)
@@ -909,6 +909,20 @@ def api_anime_catalog_anilist(anilist_id):
     except AnimeMetadataError as exc:
         logger.warning("AniList lookup failed for %s: %s", anilist_id, exc)
         return {'error': str(exc)}, 502
+
+
+@app.route('/api/anime/catalog/anilist/<int:anilist_id>/episodes')
+def api_anime_catalog_anilist_episodes(anilist_id):
+    """Return Kitsu's mapped episode roster; it does not contain playable streams."""
+    try:
+        episodes = anime_metadata_client.episodes(anilist_id)
+        if not episodes:
+            return {'error': 'AniList anime not found'}, 404
+        return episodes
+    except AnimeMetadataError as exc:
+        logger.warning("Episode metadata lookup failed for AniList ID %s: %s", anilist_id, exc)
+        return {'error': str(exc), 'episode_roster_status': 'unverified',
+                'playback_coverage_status': 'unknown'}, 502
 
 
 @app.route('/anime/open/<kind>/<int:tmdb_id>')
