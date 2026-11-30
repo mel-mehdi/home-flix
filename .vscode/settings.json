@@ -11,5 +11,6 @@
     "sh": {
       "path": "sh"
     }
-  }
+  },
+  "python.terminal.useEnvFile": true
 }

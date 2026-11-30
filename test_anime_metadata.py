@@ -7,9 +7,43 @@ from anime_metadata import (
     KitsuClient,
     _normalize_anilist_media,
 )
+from config import get_embed_sources
 
 
 class AnimeMetadataTests(unittest.TestCase):
+    def test_episode_sources_do_not_hardcode_one_anime(self):
+        sources = get_embed_sources('episode', '999999', 2, 9)
+
+        self.assertFalse(any('zorotv.ba' in source for source in sources))
+
+    def test_zoro_episode_lookup_resolves_from_title_metadata(self):
+        from media_server import _zoro_episode_embed
+
+        def zoro_response(url, **kwargs):
+            response = unittest.mock.Mock(status_code=200)
+            response.raise_for_status = lambda: None
+            if '/?s=' in url:
+                response.text = '<a href="https://zorotv.ba/anime/test-anime-season-2/">Test Anime Season 2</a>'
+            elif '/anime/test-anime-season-2/' in url:
+                response.text = '<a href="/test-anime-season-2-episode-9-english-subbed/">Episode 9</a>'
+            else:
+                response.text = '<iframe src="https://zorotv.ba/wp-content/themes/animestream-child/player/?source=blogger&url=test"></iframe>'
+            return response
+
+        details = {
+            'name': 'Test Anime',
+            'original_name': 'Test Anime',
+            'genres': [{'id': 16}],
+            'original_language': 'ja',
+        }
+        with patch('media_server._tmdb_details', return_value=details), \
+             patch('media_server.cache_manager.get', return_value=None), \
+             patch('media_server.cache_manager.set'), \
+             patch('media_server.requests.get', side_effect=zoro_response):
+            embed = _zoro_episode_embed(999999, 2, 9)
+
+        self.assertIn('zorotv.ba', embed)
+
     def test_anilist_normalization_does_not_infer_arabic_tracks(self):
         item = _normalize_anilist_media({
             'id': 21,
