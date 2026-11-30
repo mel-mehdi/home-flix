@@ -2276,8 +2276,11 @@ body {
     display: block;
 }
 
-/* Title and tag sit under the poster, always visible */
-.home-grid .title-card-metadata {
+/* Title and tag sit under the poster, always visible.
+   No transform here, not even on hover: a transform would make this block the anchor
+   for the absolutely positioned button bar below, dropping the bar under the poster. */
+.home-grid .title-card-metadata,
+.home-grid .title-card:hover .title-card-metadata {
     position: static;
     padding: 10px 0 0;
     background: none;
