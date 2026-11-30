@@ -256,6 +256,7 @@
                     {% for movie in trending_movies %}
                     <div class="title-card" data-title="{{ movie.title }}" data-type="movie" data-id="{{ movie.imdb_id }}" data-tmdb-id="{{ movie.tmdb_id }}" data-genres="{{ movie.genres|join(',') if movie.genres else '' }}">
                         <div class="title-card-image">
+                            <span class="card-badges"><span class="card-badge">Movie</span>{% if movie.quality %}<span class="card-badge card-badge-accent">{{ movie.quality }}</span>{% endif %}</span>
                             {% if movie.poster_url %}
                             <img src="{{ movie.poster_url }}" alt="{{ movie.title }}" loading="lazy">
                             {% else %}
@@ -290,7 +291,7 @@
                             <div class="metadata-bottom">
                                 <div class="title-card-title">{{ movie.title }}</div>
                                 <div class="title-card-genres">
-                                    <span class="genre-tag">{{ movie.quality }}</span>
+                                    {% if movie.vote_average %}<span class="card-score">★ {{ "%.1f"|format(movie.vote_average) }}</span>{% endif %}{% if movie.year %}<span class="genre-tag">{{ movie.year }}</span>{% endif %}
                                 </div>
                             </div>
                         </div>
@@ -315,6 +316,7 @@
                     {% for show in trending_series %}
                     <div class="title-card" data-title="{{ show.title }}" data-type="series" data-id="{{ show.imdb_id }}" data-tmdb-id="{{ show.tmdb_id }}" data-genres="{{ show.genres|join(',') if show.genres else '' }}">
 						<div class="title-card-image">
+                            <span class="card-badges"><span class="card-badge">TV</span></span>
                             {% if show.poster_url %}
                             <img src="{{ show.poster_url }}" alt="{{ show.title }}" loading="lazy">
                             {% else %}
@@ -349,7 +351,7 @@
                             <div class="metadata-bottom">
 								<div class="title-card-title">{{ show.title }}</div>
                                 <div class="title-card-genres">
-                                    <span class="genre-tag">HD</span>
+                                    {% if show.vote_average %}<span class="card-score">★ {{ "%.1f"|format(show.vote_average) }}</span>{% endif %}{% if show.year %}<span class="genre-tag">{{ show.year }}</span>{% endif %}
                                 </div>
                             </div>
                         </div>
@@ -372,6 +374,7 @@
 					{% for movie in movies %}
 					<div class="title-card" data-title="{{ movie.title }}" data-type="movie" data-id="{{ movie.imdb_id }}" data-tmdb-id="{{ movie.tmdb_id }}" data-genres="{{ movie.genres|join(',') if movie.genres else '' }}">
 						<div class="title-card-image">
+							<span class="card-badges"><span class="card-badge">Movie</span>{% if movie.quality %}<span class="card-badge card-badge-accent">{{ movie.quality }}</span>{% endif %}</span>
 							{% if movie.poster_url %}
 							<img src="{{ movie.poster_url }}" alt="{{ movie.title }}" loading="lazy">
 							{% else %}
@@ -406,7 +409,7 @@
 							<div class="metadata-bottom">
 								<div class="title-card-title">{{ movie.title }}</div>
 								<div class="title-card-genres">
-									<span class="genre-tag">{{ movie.quality }}</span>
+									{% if movie.vote_average %}<span class="card-score">★ {{ "%.1f"|format(movie.vote_average) }}</span>{% endif %}{% if movie.year %}<span class="genre-tag">{{ movie.year }}</span>{% endif %}
 								</div>
 							</div>
 						</div>
@@ -429,6 +432,7 @@
                     {% for show in series %}
                     <div class="title-card" data-title="{{ show.title }}" data-type="series" data-id="{{ show.imdb_id }}" data-tmdb-id="{{ show.tmdb_id }}" data-genres="{{ show.genres|join(',') if show.genres else '' }}">
                         <div class="title-card-image">
+                            <span class="card-badges"><span class="card-badge">TV</span></span>
                             {% if show.poster_url %}
                             <img src="{{ show.poster_url }}" alt="{{ show.title }}" loading="lazy">
                             {% else %}
@@ -463,7 +467,7 @@
                             <div class="metadata-bottom">
                                 <div class="title-card-title">{{ show.title }}</div>
                                 <div class="title-card-genres">
-                                    <span class="genre-tag">Series</span>
+                                    {% if show.vote_average %}<span class="card-score">★ {{ "%.1f"|format(show.vote_average) }}</span>{% endif %}{% if show.year %}<span class="genre-tag">{{ show.year }}</span>{% endif %}
                                 </div>
                             </div>
                         </div>

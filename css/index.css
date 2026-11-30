@@ -2233,7 +2233,7 @@ body {
    Selectors start with .home-grid so they win over index.css and theme.css (loaded last). */
 
 .slider-container.home-grid {
-    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); /* about 8 per row on desktop */
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); /* same as .anime-grid */
     gap: 22px 16px;
     padding: 16px 0;
 }
@@ -2352,7 +2352,46 @@ body {
 }
 
 .home-grid .title-card-genres {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 10px;
     margin-top: 4px;
+}
+
+/* Kind and quality badges on the poster (copy of .anime-badge) */
+.home-grid .card-badges {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    pointer-events: none;
+}
+
+.home-grid .card-badge {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 4px;
+    background: rgba(8, 8, 8, 0.78);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    line-height: 1.4;
+    backdrop-filter: blur(4px);
+}
+
+.home-grid .card-badge-accent {
+    background: var(--hf-red, #e50914);
+}
+
+.home-grid .card-score {
+    color: #f5c518;
+    font-size: 12px;
+    font-weight: 600;
 }
 
 .home-grid .genre-tag {

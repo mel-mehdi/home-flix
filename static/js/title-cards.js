@@ -115,13 +115,19 @@ function createTitleCard(item, type) {
     card.dataset.id = item.imdb_id;
     card.dataset.tmdbId = item.tmdb_id;
     
-    const quality = type === 'movie' ? item.quality : 'Series';
+    // Same look as the anime cards: kind and quality badges on the poster, rating and year under the title
+    const badges = `<span class="card-badges"><span class="card-badge">${type === 'movie' ? 'Movie' : 'TV'}</span>`
+        + (type === 'movie' && item.quality ? `<span class="card-badge card-badge-accent">${item.quality}</span>` : '')
+        + '</span>';
+    const meta = (item.vote_average ? `<span class="card-score">★ ${Number(item.vote_average).toFixed(1)}</span>` : '')
+        + (item.year ? `<span class="genre-tag">${item.year}</span>` : '');
     const imageHtml = item.poster_url ? 
         `<img src="${item.poster_url}" alt="${item.title}" loading="lazy">` :
         `<div class="placeholder-image"><span>${item.title.charAt(0)}</span></div>`;
     
     card.innerHTML = `
         <div class="title-card-image">
+            ${badges}
             ${imageHtml}
         </div>
         <div class="title-card-metadata">
@@ -150,7 +156,7 @@ function createTitleCard(item, type) {
             <div class="metadata-bottom">
                 <div class="title-card-title">${item.title}</div>
                 <div class="title-card-genres">
-                    <span class="genre-tag">${quality}</span>
+                    ${meta}
                 </div>
             </div>
         </div>
