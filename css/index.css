@@ -903,6 +903,11 @@ a,
     border-radius: 4px;
 }
 
+.title-card-image .placeholder-image[hidden],
+.title-card-image img[hidden] {
+    display: none;
+}
+
 /* Remove from Continue Watching Button */
 .remove-from-continue-watching {
     position: absolute;

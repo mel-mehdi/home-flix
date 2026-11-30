@@ -200,12 +200,11 @@
                                 </svg>
                             </button>
                             {% if item.poster_url %}
-                            <img src="{{ item.poster_url }}" alt="{{ item.title }}" loading="lazy">
-                            {% else %}
-                            <div class="placeholder-image">
+                            <img src="{{ item.poster_url }}" alt="{{ item.title }}" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false">
+                            {% endif %}
+                            <div class="placeholder-image"{% if item.poster_url %} hidden{% endif %}>
                                 <span>{{ item.title[:1] }}</span>
                             </div>
-                            {% endif %}
                             <div class="progress-bar-container">
                                 <div class="progress-bar" style="width: {{ (item.progress / item.duration * 100)|round|int }}%"></div>
                             </div>

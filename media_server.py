@@ -1471,7 +1471,16 @@ def get_poster(media_type, tmdb_id):
                     cache_manager.set('posters', key, poster_path)
         except Exception as e:
             logger.error(f"Error fetching poster from database: {e}")
-    
+
+    # Titles watched but not in the local catalog (e.g. anime opened from TMDB): ask TMDB
+    if not poster_path:
+        try:
+            poster_path = (_tmdb_details(tmdb_id, media_type) or {}).get('poster_path')
+            if poster_path:
+                cache_manager.set('posters', key, poster_path)
+        except Exception as e:
+            logger.error(f"Error fetching poster from TMDB for {media_type}/{tmdb_id}: {e}")
+
     if not poster_path:
         abort(404)
 

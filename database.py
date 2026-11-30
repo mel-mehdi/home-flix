@@ -187,6 +187,11 @@ class WatchHistory(Base):
         Index('idx_watch_history_last_watched', 'last_watched'),
     )
     
+    def _poster_url(self):
+        if self.poster_path:
+            return self.poster_path if self.poster_path.startswith(('http', '/poster/')) else tmdb_poster_url(self.poster_path)
+        return f'/poster/{self.media_type}/{self.tmdb_id}' if self.tmdb_id else None
+
     def to_dict(self):
         """Convert to dictionary for API responses"""
         result = {
@@ -200,7 +205,7 @@ class WatchHistory(Base):
             'progress_percent': round(self.progress_percent, 2),
             'is_completed': self.is_completed,
             'last_watched': self.last_watched.isoformat() if self.last_watched else None,
-            'poster_url': f'/poster/{self.media_type}/{self.tmdb_id}' if self.tmdb_id else None,
+            'poster_url': self._poster_url(),
         }
         
         # Add episode info for series
