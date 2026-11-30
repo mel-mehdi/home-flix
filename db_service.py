@@ -5,6 +5,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import datetime
 from typing import List, Optional, Dict, Any
 from utils import measure_time
+import search_index
 import logging
 
 logger = logging.getLogger(__name__)
@@ -293,6 +294,11 @@ class DatabaseService:
         Returns:
             List of matching movie dictionaries
         """
+        # Elasticsearch, when configured, also finds titles typed with mistakes
+        found = search_index.search(query, 'movie', page, per_page)
+        if found is not None:
+            return found
+
         offset = (page - 1) * per_page
         
         # Use FTS5 for lightning-fast full-text search (SQLite only; Postgres uses the LIKE search below)
@@ -505,6 +511,10 @@ class DatabaseService:
     @measure_time
     def search_tvshows(self, query, page=1, per_page=15):
         """Search TV shows in database using FTS for ultra-fast results"""
+        found = search_index.search(query, 'series', page, per_page)
+        if found is not None:
+            return found
+
         offset = (page - 1) * per_page
         
         # Use FTS5 for lightning-fast full-text search (SQLite only; Postgres uses the LIKE search below)

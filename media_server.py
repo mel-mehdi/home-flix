@@ -898,6 +898,42 @@ def api_anime_catalog_search():
                 'errors': ['Anime metadata providers are unavailable']}, 502
 
 
+@app.route('/api/search/anime')
+def api_search_anime():
+    """AniList anime for the search page's Anime row (adult titles left out).
+
+    The row loads after the page, so AniList being slow or down never holds up movie and TV results.
+    """
+    query = request.args.get('q', '').strip()
+    if len(query) < 2:
+        return {'results': []}
+    try:
+        found = anime_metadata_client.anilist.search(query, 20)
+    except AnimeMetadataError as exc:
+        logger.warning("AniList search failed for %r: %s", query, exc)
+        return {'results': [], 'error': 'AniList is unavailable'}
+    results = []
+    for item in found:
+        if item.get('is_adult') or not item.get('id'):
+            continue
+        titles = item.get('title') or {}
+        results.append({
+            'anilist_id': item['id'],
+            'title': item.get('canonical_title') or '',
+            # Every name the anime goes by, so the page can leave out titles it already shows
+            'names': [n for n in (titles.get('english'), titles.get('romaji'), titles.get('native')) if n],
+            'poster': item.get('poster'),
+            'year': item.get('year'),
+            'format': item.get('format'),
+            'episodes': item.get('episodes'),
+            'score': item.get('average_score'),
+            'genres': (item.get('genres') or [])[:3],
+            'watch_url': f"/watch/emnex/{item['id']}/1",
+            'anilist_url': item.get('url'),
+        })
+    return {'results': results}
+
+
 @app.route('/api/anime/catalog/anilist/<int:anilist_id>')
 def api_anime_catalog_anilist(anilist_id):
     """Fetch one anime from AniList for metadata and cross-ID enrichment."""

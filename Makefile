@@ -9,6 +9,10 @@ install:
 update:
 	python3 sync_data.py
 
+# Build the Elasticsearch index from the database (set ELASTICSEARCH_URL first)
+search-index:
+	python3 search_index.py --recreate
+
 build:
 	docker compose build
 

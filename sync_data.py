@@ -3,6 +3,7 @@ Data sync script to populate database with movies and TV shows from APIs
 Fast parallel processing with batch operations
 """
 import requests
+from datetime import datetime
 import time
 import sys
 
@@ -13,6 +14,7 @@ if hasattr(sys.stdout, 'reconfigure'):
 from database import init_db
 from config import api_config
 from db_service import DatabaseService
+import search_index
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import lru_cache
 import threading
@@ -557,6 +559,7 @@ def sync_all_data(movie_pages=5, tv_pages=5, trending_pages=3):
     print("=" * 60)
     
     start_time = time.time()
+    started_at = datetime.utcnow()  # rows store updated_at in UTC
     
     # Initialize database
     init_db()
@@ -570,6 +573,14 @@ def sync_all_data(movie_pages=5, tv_pages=5, trending_pages=3):
     print()
     fetch_and_store_vidsrc_tvshows(tv_pages)
     
+    # Send the titles added or changed by this sync to Elasticsearch (does nothing if not configured)
+    try:
+        indexed = search_index.sync_from_database(since=started_at)
+        if indexed:
+            print(f"🔎 Sent {indexed} titles to Elasticsearch")
+    except Exception as e:
+        print(f"⚠️ Elasticsearch indexing failed, search uses the database until the next sync: {e}")
+
     # Print statistics
     with DatabaseService() as db_service:
         total_movies = db_service.get_total_movies()

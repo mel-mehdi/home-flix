@@ -130,7 +130,7 @@
                 </div>
                 {% endif %}
             {% else %}
-                <div class="content-row">
+                <div class="content-row" id="search-empty">
                     <div style="text-align: center; padding: 60px 20px;">
                         <h2 style="font-size: 2em; margin-bottom: 20px;">No results found for "{{ query }}"</h2>
                         <p style="font-size: 1.2em; color: #999; margin-bottom: 30px;">Try different keywords or browse our catalog</p>
@@ -143,6 +143,18 @@
                     </div>
                 </div>
             {% endif %}
+
+            <!-- Anime from AniList: filled by search-anime.js once the page has loaded -->
+            <div class="content-row" id="search-anime" hidden
+                 data-query="{{ query }}"
+                 data-shown='{{ ((movies or []) + (series or [])) | map(attribute="title") | list | tojson }}'>
+                <div class="row-header">
+                    <h2 class="row-title">Anime <span id="search-anime-count"></span></h2>
+                </div>
+                <div class="row-slider">
+                    <div class="slider-container" id="search-anime-slider"></div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -150,6 +162,7 @@
     <script src="/static/js/ui-components.js"></script>
     <script src="/static/js/my-list.js"></script>
     <script src="/static/js/watch-mark.js"></script>
+    <script src="/static/js/search-anime.js?v={{ asset_version }}"></script>
     <script>
         // Initialize search functionality
         document.addEventListener('DOMContentLoaded', function() {
