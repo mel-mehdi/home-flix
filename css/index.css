@@ -2227,3 +2227,93 @@ body {
     align-items: center;
     padding: 30px 4% 40px;
 }
+
+/* Home page rows: one line of cards that scrolls sideways (drag with the mouse,
+   swipe on touch, shift+wheel or trackpad). Card widths match the old grid. */
+.slider-container.scroll-row {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 20vw;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 1vw;
+    scrollbar-width: none;
+    /* Room on the sides so the hover zoom on the first and last card is not cut off */
+    padding: 2vw 1vw;
+    margin: 0 -1vw;
+}
+
+.slider-container.scroll-row::-webkit-scrollbar {
+    display: none;
+}
+
+.slider-container.scroll-row > .title-card {
+    scroll-snap-align: start;
+}
+
+@media screen and (max-width: 1400px) {
+    .slider-container.scroll-row { grid-auto-columns: 22vw; }
+}
+
+@media screen and (max-width: 950px) {
+    .slider-container.scroll-row { grid-auto-columns: 32vw; }
+}
+
+@media screen and (max-width: 740px) {
+    .slider-container.scroll-row { grid-auto-columns: 42vw; }
+}
+
+@media screen and (max-width: 600px) {
+    .slider-container.scroll-row { grid-auto-columns: 45vw; }
+}
+
+/* Sideways rows load more on their own, so their Load More button stays hidden
+   (home-rows.js still clicks it to run the loader). */
+.slider-container.scroll-row ~ .load-more-button {
+    display: none;
+}
+
+/* Row arrows: shown when the pointer is over the row, hidden at either end */
+.row-arrow {
+    position: absolute;
+    top: 50%;
+    z-index: 20; /* above a hovered card (z-index 10) */
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 50%;
+    background: rgba(20, 20, 20, 0.85);
+    color: #fff;
+    cursor: pointer;
+    opacity: 0;
+    transform: translateY(-50%);
+    transition: opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.row-arrow-prev { left: -18px; }
+.row-arrow-next { right: -18px; }
+
+.row-slider:hover .row-arrow,
+.row-arrow:focus-visible {
+    opacity: 1;
+}
+
+.row-arrow:hover {
+    background: #e50914;
+    border-color: #e50914;
+}
+
+.row-arrow[hidden] {
+    display: none;
+}
+
+/* Touch screens swipe instead; no hover to reveal the arrows */
+@media (hover: none) {
+    .row-arrow { display: none; }
+}

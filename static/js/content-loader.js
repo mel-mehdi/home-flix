@@ -36,6 +36,7 @@ function loadMoreMovies() {
         })
         .catch(error => {
             console.error('Error loading more movies:', error);
+            moviePage--; // retry the same page next time
             button.disabled = false;
             button.textContent = searchQuery ? 'Load More' : 'Load More Movies';
         });
@@ -95,6 +96,7 @@ function loadMoreSeries() {
         })
         .catch(error => {
             console.error('Error loading more series:', error);
+            seriesPage--; // retry the same page next time
             button.disabled = false;
             button.textContent = searchQuery ? 'Load More' : 'Load More Shows';
         });

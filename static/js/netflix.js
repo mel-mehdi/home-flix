@@ -211,3 +211,83 @@ const homeflixApp = {
 document.addEventListener('DOMContentLoaded', function() {
   
 });
+
+// Drag to scroll: hold the left mouse button on any sideways-scrolling row and move.
+// Works on rows added later (delegated). Touch and pen keep their native swipe.
+(function enableDragScroll() {
+    const DRAG_THRESHOLD = 6; // px moved before a press counts as a drag, so clicks still work
+
+    function findScrollableRow(el) {
+        while (el && el !== document.body) {
+            if (el.scrollWidth > el.clientWidth + 1) {
+                const overflowX = getComputedStyle(el).overflowX;
+                if (overflowX === 'auto' || overflowX === 'scroll') return el;
+            }
+            el = el.parentElement;
+        }
+        return null;
+    }
+
+    let row = null, startX = 0, startScroll = 0, dragging = false, pointerId = null;
+    let savedSnap = '', savedBehavior = '';
+
+    document.addEventListener('pointerdown', function(e) {
+        if (e.pointerType !== 'mouse' || e.button !== 0) return;
+        if (e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+        row = findScrollableRow(e.target);
+        if (!row) return;
+        startX = e.clientX;
+        startScroll = row.scrollLeft;
+        pointerId = e.pointerId;
+        dragging = false;
+    });
+
+    document.addEventListener('pointermove', function(e) {
+        if (!row || e.pointerId !== pointerId) return;
+        const dx = e.clientX - startX;
+        if (!dragging) {
+            if (Math.abs(dx) < DRAG_THRESHOLD) return;
+            dragging = true;
+            // Snap and smooth scrolling fight a live drag; turn them off until release
+            savedSnap = row.style.scrollSnapType;
+            savedBehavior = row.style.scrollBehavior;
+            row.style.scrollSnapType = 'none';
+            row.style.scrollBehavior = 'auto';
+            row.style.cursor = 'grabbing';
+            document.body.style.userSelect = 'none';
+        }
+        row.scrollLeft = startScroll - dx;
+        e.preventDefault();
+    });
+
+    function endDrag() {
+        if (!row) return;
+        if (dragging) {
+            const r = row;
+            r.style.cursor = '';
+            document.body.style.userSelect = '';
+            // Restore snapping on the next frame so the row settles on the nearest card
+            requestAnimationFrame(() => {
+                r.style.scrollSnapType = savedSnap;
+                r.style.scrollBehavior = savedBehavior;
+            });
+            // Swallow the click that follows a drag so a card is not opened by accident
+            const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+            window.addEventListener('click', swallow, { capture: true, once: true });
+            // If no click follows (released outside the window), stop waiting for one
+            setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 50);
+            dragging = false;
+        }
+        row = null;
+        pointerId = null;
+    }
+
+    document.addEventListener('pointerup', endDrag);
+    document.addEventListener('pointercancel', endDrag);
+    window.addEventListener('blur', endDrag);
+
+    // Stop the browser's native image/link drag from hijacking the gesture
+    document.addEventListener('dragstart', function(e) {
+        if (findScrollableRow(e.target)) e.preventDefault();
+    });
+})();
