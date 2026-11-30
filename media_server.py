@@ -9,7 +9,6 @@ import sys
 import threading
 import time
 from datetime import timedelta
-from html import unescape
 
 # Windows consoles default to cp1252, which can't print the emoji in our status messages
 if hasattr(sys.stdout, 'reconfigure'):
@@ -376,9 +375,7 @@ def _embed_hosts() -> frozenset:
     """Hosts of our own embed sources: the only ones the health checks may contact"""
     urls = (get_embed_sources('movie', '0') + get_embed_sources('tv', '0')
             + get_embed_sources('episode', '0', 1, 1))
-    hosts = {urlparse(u).hostname for u in urls}
-    hosts.add('zorotv.ba')
-    return frozenset(hosts)
+    return frozenset(urlparse(u).hostname for u in urls)
 
 
 def _is_embed_url(url: str) -> bool:
@@ -797,135 +794,6 @@ def _is_anime(details: Dict[str, Any]) -> bool:
     return 16 in genre_ids and details.get('original_language') == 'ja'
 
 
-def _zoro_slug(value: str) -> str:
-    value = unescape(value).lower()
-    value = re.sub(r"['’]", '', value)
-    value = re.sub(r'[^a-z0-9]+', '-', value)
-    return value.strip('-')
-
-
-def _zoro_names(details: Dict[str, Any]) -> List[str]:
-    names = [
-        details.get('name'),
-        details.get('original_name'),
-        details.get('title'),
-        details.get('original_title'),
-    ]
-    return list(dict.fromkeys(name.strip() for name in names if isinstance(name, str) and name.strip()))
-
-
-def _zoro_episode_embed(tmdb_id: int, season: int, episode: int) -> Optional[str]:
-    """Resolve a Zoro TV episode embed from TMDB title metadata."""
-    cache_key = f'{tmdb_id}:{season}:{episode}'
-    cached = cache_manager.get('zoro', cache_key, 21600)
-    if cached is not None:
-        return cached or None
-
-    try:
-        details = _tmdb_details(tmdb_id, 'tv')
-        if not _is_anime(details):
-            cache_manager.set('zoro', cache_key, '')
-            return None
-    except Exception as exc:
-        logger.warning("Zoro TMDB lookup failed for %s: %s", tmdb_id, exc)
-        return None
-
-    title_names = _zoro_names(details)
-    candidates: List[str] = []
-    headers = {'User-Agent': 'Mozilla/5.0'}
-
-    def get(url: str) -> Optional[str]:
-        try:
-            response = requests.get(url, headers=headers, timeout=8)
-            response.raise_for_status()
-            return response.text
-        except requests.RequestException as exc:
-            logger.warning("Zoro request failed for %s: %s", url, exc)
-            return None
-
-    for title in title_names:
-        queries = [f'{title} Season {season}', title] if season > 1 else [title]
-        for query in queries:
-            html = get(f"https://zorotv.ba/?s={quote(query, safe='')}")
-            if not html:
-                continue
-            candidates.extend(re.findall(r'https://zorotv\.ba/anime/([a-z0-9-]+)/?', html))
-            candidates.extend(re.findall(r'/anime/([a-z0-9-]+)/?', html))
-
-    base_names = {_zoro_slug(name) for name in title_names}
-    def candidate_rank(slug: str) -> int:
-        rank = 0
-        if season > 1:
-            rank -= 20 if f'-season-{season}' not in slug else 0
-            rank += 30 if f'-season-{season}' in slug else 0
-        rank += sum(20 for name in base_names if name and name in slug)
-        if slug in base_names:
-            rank += 20
-        return rank
-
-    candidates = list(dict.fromkeys(candidates))
-    candidates.sort(key=candidate_rank, reverse=True)
-    for slug in candidates:
-        series_html = get(f'https://zorotv.ba/anime/{slug}/')
-        if not series_html:
-            continue
-        episode_links = re.findall(
-            rf'href=["\']([^"\']*/?{re.escape(slug)}[^"\']*episode[-/]{{0,1}}{episode}[^"\']*english-subbed/?[^"\']*)["\']',
-            series_html,
-            re.I,
-        )
-        for link in episode_links:
-            if not link.startswith('http'):
-                link = f"https://zorotv.ba/{link.lstrip('/')}" if link.startswith('/') else f"https://zorotv.ba/{link}"
-            episode_html = get(link)
-            if not episode_html:
-                continue
-            iframe_match = re.search(r'<iframe[^>]+src=["\']([^"\']+)["\']', episode_html, re.I)
-            if iframe_match:
-                embed = unescape(iframe_match.group(1))
-                if embed.startswith('//'):
-                    embed = f'https:{embed}'
-                cache_manager.set('zoro', cache_key, embed)
-                return embed
-
-    guessed_slugs = []
-    for title in title_names:
-        title_slug = _zoro_slug(title)
-        guessed_slugs.extend([
-            f'{title_slug}-season-{season}',
-            title_slug,
-        ])
-    for slug in list(dict.fromkeys(guessed_slugs)):
-        if season > 1 and not re.search(rf'-season-{season}$', slug):
-            url = f"https://zorotv.ba/{slug}-season-{season}-episode-{episode}-english-subbed/"
-        elif season > 1:
-            url = f"https://zorotv.ba/{slug}-episode-{episode}-english-subbed/"
-        else:
-            url = f"https://zorotv.ba/{slug}-episode-{episode}-english-subbed/"
-        episode_html = get(url)
-        if not episode_html:
-            continue
-        iframe_match = re.search(r'<iframe[^>]+src=["\']([^"\']+)["\']', episode_html, re.I)
-        if iframe_match:
-            embed = unescape(iframe_match.group(1))
-            if embed.startswith('//'):
-                embed = f'https:{embed}'
-            cache_manager.set('zoro', cache_key, embed)
-            return embed
-
-    cache_manager.set('zoro', cache_key, '')
-    return None
-
-
-def add_zoro_source(embed_sources: List[str], tmdb_id, season: int, episode: int) -> List[str]:
-    if not tmdb_id:
-        return embed_sources
-    zoro_embed = _zoro_episode_embed(tmdb_id, season, episode)
-    if zoro_embed and zoro_embed not in embed_sources:
-        return [zoro_embed, *embed_sources]
-    return embed_sources
-
-
 def _emnex_next_season(entry: Dict[str, Any], hops: int = 3) -> Optional[int]:
     """The next season after an AniList entry: its sequel, skipping films and specials
     in between (Demon Slayer: season 1 → Mugen Train film → Mugen Train TV arc)."""
@@ -960,16 +828,7 @@ def add_emnex_source(embed_sources: List[str], tmdb_id, kind: str, season: int =
         logger.warning("TMDB lookup failed for %s %s: %s", kind, tmdb_id, exc)
         return embed_sources
     kind = 'movie' if kind == 'movie' else 'tv'
-    emnex_source = f"/watch/emnex/tmdb/{kind}/{tmdb_id}/{season}/{episode}"
-    zoro_index = next(
-        (index for index, source in enumerate(embed_sources)
-         if urlparse(source).hostname == 'zorotv.ba'),
-        None,
-    )
-    if zoro_index is not None:
-        insert_at = zoro_index + 1
-        return embed_sources[:insert_at] + [emnex_source] + embed_sources[insert_at:]
-    return [emnex_source, *embed_sources]
+    return [f"/watch/emnex/tmdb/{kind}/{tmdb_id}/{season}/{episode}", *embed_sources]
 
 
 @app.route('/watch/emnex/tmdb/<kind>/<int:tmdb_id>/<int:season>/<int:episode>')
@@ -1456,8 +1315,6 @@ def watch_episode(imdb_id, season_number, episode_number):
         
         # Generate multiple embed sources using config
         embed_sources = get_embed_sources('episode', tmdb_id or imdb_id, season_number, episode_number)
-        if tmdb_id:
-            embed_sources = add_zoro_source(embed_sources, tmdb_id, season_number, episode_number)
         embed_sources = add_emnex_source(embed_sources, tmdb_id, 'tv', season_number, episode_number)
         embed_url = embed_sources[0] if embed_sources else ""
 
