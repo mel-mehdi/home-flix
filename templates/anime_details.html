@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ anime.canonical_title }} - HOME FLIX</title>
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/css/index.css?v={{ asset_version }}">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/theme.css?v={{ asset_version }}">
+    <style>
+        .anime-info { display: flex; gap: 32px; padding: 0 4%; margin-top: 110px; align-items: flex-start; }
+        .anime-info-poster { width: 220px; flex-shrink: 0; border-radius: 8px; }
+        .anime-info h1 { margin: 0 0 6px; font-size: 2.2em; }
+        .anime-info-native { color: #aaa; margin: 0 0 14px; }
+        .anime-info-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+        .anime-info-meta span { background: rgba(255, 255, 255, 0.1); padding: 4px 10px; border-radius: 4px; font-size: 0.9em; }
+        .anime-episodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px;
+                          padding: 0 4%; margin: 32px 0 60px; }
+        .anime-episodes a { display: block; text-align: center; padding: 10px 0; border-radius: 4px;
+                            background: rgba(255, 255, 255, 0.08); color: #fff; text-decoration: none; }
+        .anime-episodes a:hover { background: rgba(255, 255, 255, 0.2); }
+        @media (max-width: 640px) {
+            .anime-info { flex-direction: column; gap: 16px; padding: 0 16px; }
+            .anime-info-poster { width: 160px; }
+            .anime-episodes { padding: 0 16px; }
+        }
+    </style>
+</head>
+<body>
+    {% with active=none %}{% include '_subpage_nav.html' %}{% endwith %}
+
+    <div class="anime-info">
+        {% if anime.poster %}<img class="anime-info-poster" src="{{ anime.poster }}" alt="">{% endif %}
+        <div>
+            <h1>{{ anime.canonical_title }}</h1>
+            {% if anime.title.native %}<p class="anime-info-native">{{ anime.title.native }}</p>{% endif %}
+            <div class="anime-info-meta">
+                {% if anime.format %}<span>{{ 'Movie' if anime.format == 'MOVIE' else anime.format }}</span>{% endif %}
+                {% if anime.year %}<span>{{ anime.year }}</span>{% endif %}
+                {% if anime.episodes and anime.format != 'MOVIE' %}<span>{{ anime.episodes }} episodes</span>{% endif %}
+                {% if anime.average_score %}<span>★ {{ '%.1f' % (anime.average_score / 10) }}</span>{% endif %}
+                {% for genre in anime.genres %}<span>{{ genre }}</span>{% endfor %}
+            </div>
+            <a href="/watch/emnex/{{ anime.id }}/1" class="btn btn-primary" style="text-decoration: none;">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                Play
+            </a>
+        </div>
+    </div>
+
+    {% if episodes > 1 %}
+    <div class="anime-episodes">
+        {% for number in range(1, episodes + 1) %}
+        <a href="/watch/emnex/{{ anime.id }}/{{ number }}">{{ number }}</a>
+        {% endfor %}
+    </div>
+    {% endif %}
+</body>
+</html>

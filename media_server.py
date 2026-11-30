@@ -929,9 +929,73 @@ def api_search_anime():
             'score': item.get('average_score'),
             'genres': (item.get('genres') or [])[:3],
             'watch_url': f"/watch/emnex/{item['id']}/1",
-            'anilist_url': item.get('url'),
+            'details_url': f"/anime/details/{item['id']}",
         })
     return {'results': results}
+
+
+def _tmdb_match_for_anilist(item: Dict[str, Any]) -> Optional[str]:
+    """The HomeFlix details page (/movie/<imdb> or /series/<imdb>) of an AniList anime, found on TMDB by name.
+
+    Only Japanese animation counts, so a live-action title with the same name is never picked.
+    A later season on AniList ("Season 2") opens the whole show, whose page lists every season.
+    """
+    if not api_config.TMDB_ACCESS_TOKEN:
+        return None
+    kind = 'movie' if item.get('format') == 'MOVIE' else 'tv'
+    titles = item.get('title') or {}
+    year = item.get('year')
+    headers = {'Authorization': f'Bearer {api_config.TMDB_ACCESS_TOKEN}'}
+    for name in filter(None, dict.fromkeys((titles.get('english'), titles.get('romaji')))):
+        try:
+            # Called directly rather than via get_cached_tmdb_data: its params can't hold an apostrophe
+            found = make_api_request(f"{api_config.TMDB_BASE_URL}/search/{kind}", headers=headers,
+                                     params={'query': name}).get('results') or []
+        except Exception as exc:
+            logger.info("TMDB search for AniList %s (%r) failed: %s", item.get('id'), name, exc)
+            continue
+        anime_results = [r for r in found if r.get('original_language') == 'ja' and 16 in (r.get('genre_ids') or [])]
+        if not anime_results:
+            continue
+
+        def year_gap(result):
+            date = result.get('release_date' if kind == 'movie' else 'first_air_date') or ''
+            return abs(int(date[:4]) - year) if year and date[:4].isdigit() else 99
+
+        # Same year first (a movie must be), otherwise TMDB's own best match
+        if kind == 'movie':
+            anime_results = [r for r in anime_results if year_gap(r) <= 1]
+        for result in sorted(anime_results, key=lambda r: year_gap(r) > 1):
+            imdb_id = get_imdb_id(result['id'], kind)
+            if imdb_id:
+                return f"/movie/{imdb_id}" if kind == 'movie' else f"/series/{imdb_id}"
+    return None
+
+
+@app.route('/anime/details/<int:anilist_id>')
+def anime_details(anilist_id):
+    """More info on an AniList anime (search page's Anime row), inside HomeFlix.
+
+    Opens the matching TMDB title's details page; when TMDB has no match, a short page made from AniList.
+    """
+    try:
+        item = anime_metadata_client.anilist.get(anilist_id)
+    except AnimeMetadataError as exc:
+        logger.warning("AniList lookup failed for %s: %s", anilist_id, exc)
+        return "AniList is unavailable right now, try again in a moment.", 502
+    if not item or item.get('is_adult'):
+        abort(404)
+
+    cache_key = str(anilist_id)
+    target = cache_manager.get('anilist_details', cache_key, cache_config.TMDB_DATA)
+    if target is None:
+        target = _tmdb_match_for_anilist(item) or ''
+        cache_manager.set('anilist_details', cache_key, target)
+    if target:
+        return redirect(target)
+
+    episodes = item.get('episodes') or (1 if item.get('format') == 'MOVIE' else 0)
+    return render_template('anime_details.html', anime=item, episodes=episodes)
 
 
 @app.route('/api/anime/catalog/anilist/<int:anilist_id>')

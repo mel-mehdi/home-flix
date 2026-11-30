@@ -16,7 +16,7 @@ def _anilist_item(anilist_id, english, adult=False):
     }
 
 
-class SearchAnimeRouteTests(unittest.TestCase):
+class _SignedInTestCase(unittest.TestCase):
     def setUp(self):
         self.client = media_server.app.test_client()
         with self.client.session_transaction() as session:
@@ -26,12 +26,15 @@ class SearchAnimeRouteTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+
+class SearchAnimeRouteTests(_SignedInTestCase):
     def test_adult_titles_are_left_out_and_cards_link_to_the_player(self):
         found = [_anilist_item(20, 'Naruto'), _anilist_item(99, 'Adult title', adult=True)]
         with patch.object(media_server.anime_metadata_client.anilist, 'search', return_value=found):
             results = self.client.get('/api/search/anime?q=naruto').get_json()['results']
         self.assertEqual([r['anilist_id'] for r in results], [20])
         self.assertEqual(results[0]['watch_url'], '/watch/emnex/20/1')
+        self.assertEqual(results[0]['details_url'], '/anime/details/20')
         self.assertEqual(results[0]['names'], ['Naruto', 'naruto'])
         self.assertEqual(len(results[0]['genres']), 3)
 
@@ -41,6 +44,33 @@ class SearchAnimeRouteTests(unittest.TestCase):
             response = self.client.get('/api/search/anime?q=naruto')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()['results'], [])
+
+
+class AnimeDetailsRouteTests(_SignedInTestCase):
+    def _open(self, item, tmdb_results, imdb_id='tt0409591'):
+        media_server.cache_manager.get_cache('anilist_details').clear()
+        with patch.object(media_server.anime_metadata_client.anilist, 'get', return_value=item), \
+                patch.object(media_server.api_config, 'TMDB_ACCESS_TOKEN', 'token'), \
+                patch.object(media_server, 'make_api_request', return_value={'results': tmdb_results}), \
+                patch.object(media_server, 'get_imdb_id', return_value=imdb_id):
+            return self.client.get('/anime/details/20')
+
+    def test_opens_the_homeflix_series_page_of_the_matching_anime(self):
+        live_action = {'id': 1, 'original_language': 'en', 'genre_ids': [18], 'first_air_date': '2002-10-03'}
+        anime = {'id': 46260, 'original_language': 'ja', 'genre_ids': [16, 10759], 'first_air_date': '2002-10-03'}
+        response = self._open(_anilist_item(20, 'Naruto'), [live_action, anime])
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers['Location'], '/series/tt0409591')
+
+    def test_without_a_tmdb_match_shows_an_in_app_page_not_anilist(self):
+        response = self._open(_anilist_item(20, 'Naruto'), [])
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn('/watch/emnex/20/1', page)
+        self.assertNotIn('anilist.co', page)
+
+    def test_adult_title_is_not_shown(self):
+        self.assertEqual(self._open(_anilist_item(20, 'X', adult=True), []).status_code, 404)
 
 
 if __name__ == '__main__':

@@ -40,10 +40,8 @@
         const top = el('div', 'metadata-top');
         top.appendChild(iconButton('title-card-play-button', 'Play', 'M8 5v14l11-7z', true,
             () => { window.location.href = anime.watch_url; }));
-        if (anime.anilist_url) {
-            top.appendChild(iconButton('title-card-expand-button', 'Open on AniList', 'M19 9l-7 7-7-7', false,
-                () => { window.open(anime.anilist_url, '_blank', 'noopener'); }));
-        }
+        top.appendChild(iconButton('title-card-expand-button', 'More Info', 'M19 9l-7 7-7-7', false,
+            () => { window.location.href = anime.details_url; }));
         meta.appendChild(top);
 
         const bottom = el('div', 'metadata-bottom');
