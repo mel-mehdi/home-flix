@@ -655,7 +655,7 @@ textarea {
     transform: translateX(-50%) translateY(0);
 }
 
-/* Source and subtitles picker: Netflix-style panel (sheet from the bottom on phones) */
+/* Source picker: Netflix-style panel (sheet from the bottom on phones) */
 .source-backdrop {
     position: absolute;
     inset: 0;
@@ -789,29 +789,6 @@ textarea {
 
 .menu-option.active .menu-check {
     visibility: visible;
-}
-
-/* Arabic lines drawn over sources that report their time (VixSrc, VidFast) */
-.arabic-overlay {
-    position: absolute;
-    left: 50%;
-    bottom: 14%;
-    z-index: 3;  /* over the video, under the top bar and menus */
-    max-width: 80%;
-    transform: translateX(-50%);
-    padding: 4px 12px;
-    border-radius: 4px;
-    background: rgba(0, 0, 0, 0.55);
-    color: #ffffff;
-    font: 600 clamp(18px, 3.4vh, 34px)/1.35 Inter, 'Segoe UI', Tahoma, sans-serif;
-    text-align: center;
-    text-shadow: 0 0 3px #000, 1px 1px 2px #000;
-    white-space: pre-line;
-    pointer-events: none;  /* clicks go to the source's player below */
-}
-
-.arabic-overlay[hidden] {
-    display: none;
 }
 
 /* Phones: sheet sliding up from the bottom, columns stacked */
