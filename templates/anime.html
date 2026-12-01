@@ -111,14 +111,21 @@
                     </div>
                     <p class="anime-slide-overview">{{ card.overview }}</p>
                     {% set open_url = '/anime/open/tv/' ~ card.tmdb_id %}
-                    <div class="anime-slide-buttons" data-kind="tv" data-tmdb-id="{{ card.tmdb_id }}" data-title="{{ card.title }}">
-                        <a class="anime-btn anime-btn-primary" href="{{ open_url }}?play=1{% if card.episode %}&s={{ card.episode.season }}&e={{ card.episode.number }}{% endif %}">
-                            <svg width="20" height="20" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
-                            {% if card.episode %}Watch EP {{ card.episode.number }}{% else %}Play{% endif %}
+                    {# Same buttons as the home page banner (index.html .hero-buttons) #}
+                    <div class="anime-slide-buttons hero-buttons" data-kind="tv" data-tmdb-id="{{ card.tmdb_id }}" data-title="{{ card.title }}">
+                        <a class="btn btn-primary" href="{{ open_url }}?play=1{% if card.episode %}&s={{ card.episode.season }}&e={{ card.episode.number }}{% endif %}">
+                            <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+                            {% if card.episode %}Watch EP {{ card.episode.number }}{% else %}Watch now{% endif %}
                         </a>
-                        <button type="button" class="anime-btn anime-btn-secondary" data-action="list">My List</button>
-                        <button type="button" class="anime-btn anime-btn-secondary" data-action="watched">Mark Watched</button>
-                        <a class="anime-btn anime-btn-secondary" href="{{ open_url }}">More Info</a>
+                        <a class="btn btn-secondary" href="{{ open_url }}">
+                            <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z" fill="currentColor"/></svg>
+                            More info
+                        </a>
+                        <button type="button" class="btn btn-icon" data-action="list" aria-label="Add to My List" title="Add to My List"></button>
+                        <button type="button" class="btn btn-icon" data-action="watched" aria-label="Mark as watched" title="Mark as watched"></button>
+                        <button type="button" class="btn btn-icon" data-action="like" aria-label="Like" title="Like" aria-pressed="false">
+                            <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z" fill="currentColor"/></svg>
+                        </button>
                     </div>
                 </div>
             </div>

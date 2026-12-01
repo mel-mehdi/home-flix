@@ -461,15 +461,24 @@
 
 /* Watched: green, like "Unmark Series Watched" on the series page */
 .anime-page .anime-action.is-watched,
-.anime-btn.is-watched {
+.anime-slide-buttons .btn-icon.is-watched {
     border-color: rgba(70, 211, 105, 0.8);
     background-color: rgba(70, 211, 105, 0.3);
 }
 
-.anime-btn svg {
-    width: 20px;
-    height: 20px;
+.anime-slide-buttons .btn svg {
+    width: 24px;
+    height: 24px;
     flex: none;
+}
+
+.anime-slide-buttons .btn-icon[aria-pressed="true"] {
+    border-color: var(--hf-red, #e50914);
+    background: var(--hf-red, #e50914);
+}
+
+.anime-slide-buttons a.btn {
+    text-decoration: none;
 }
 
 .anime-card-title {
