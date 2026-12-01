@@ -96,12 +96,12 @@ class ServerConfig:
 @dataclass
 class PaginationConfig:
     """Pagination settings"""
-    # Titles per row page and per Load More. 18 fills whole rows on wide screens
-    # (9 posters across); the filter API and navigation.js use this too.
-    DEFAULT_PER_PAGE: int = 18
+    # Titles per row page and per Load More (20 per row on the home page).
+    # The filter API and navigation.js use this too.
+    DEFAULT_PER_PAGE: int = 20
     SEARCH_PER_PAGE: int = 15
     MAX_PER_PAGE: int = 50
-    TRENDING_LIMIT: int = 18
+    TRENDING_LIMIT: int = 20
     TOP_LIST_SIZE: int = 500  # Titles on the /top page, per tab
 
 
