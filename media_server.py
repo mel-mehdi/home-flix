@@ -549,8 +549,8 @@ def _emnex_error_response(exc: EmnexAnimeError):
 
 
 def _emnex_unavailable(exc: EmnexAnimeError):
-    """Source 1 has no stream (episode missing, or EmnexAnime down): a page that tells
-    HomeFlix's player to move to the next source, instead of a raw error"""
+    """Source 1 has no stream (episode missing, or EmnexAnime down): a page asking the
+    viewer to pick another source, instead of a raw error"""
     logger.warning("EmnexAnime stream unavailable: %s", exc)
     return render_template('emnex_missing.html'), 502
 
@@ -846,7 +846,7 @@ def add_emnex_source(embed_sources: List[str], tmdb_id, kind: str, season: int =
 def watch_emnex_tmdb(kind, tmdb_id, season, episode):
     """Source 1 for an anime: finds its AniList entry and episode, then opens that stream.
 
-    When EmnexAnime doesn't have it, HomeFlix's player is told to move to the next source.
+    When EmnexAnime doesn't have it, a page asks the viewer to pick another source.
     """
     if kind not in ('tv', 'movie'):
         abort(404)

@@ -217,7 +217,6 @@
             });
             const label = document.getElementById('currentSourceLabel');
             if (label) label.textContent = `Source ${index + 1}`;
-            updateReportButton();
         }
 
         // ---- Auto-hiding top bar -------------------------------------------------
@@ -707,61 +706,13 @@
             return healthRequest;
         }
 
-        // Only a site that refuses to be framed is ruled out: a "down" answer can come from
-        // the server's own network, so such a source is still tried, just last.
-        async function checkSource(index) {
-            await loadSourceHealth();
-            return sourceHealth[index] !== 'refused';
-        }
-
-        // Order to try sources in: ones that worked here first; then healthy ones; sites
-        // without the title, down, or marked "not working" by the viewer last.
-        // When resuming, ones that can open at a given second come first within a group.
-        function sourceTryOrder() {
-            const rank = (i) => {
-                const verdict = viewerVerdict(i);
-                if (verdict === 'broken') return 10;
-                if (sourceHealth[i] === 'down') return 8;
-                if (sourceHealth[i] === 'missing') return 6;
-                return (verdict === 'works' ? 0 : 2) + (resumeFromUrl > 0 && !supportsStartAt(i) ? 1 : 0);
-            };
-            return embedSources.map((_, i) => i).sort((a, b) => rank(a) - rank(b) || a - b);
-        }
-
         // The player always opens on Source 1: it never picks another source by itself.
-        // The viewer changes source from the menu or with "Not working, try next".
+        // The viewer changes source from the Source menu only.
         async function selectWorkingSource() {
             if (!embedSources.length) return -1;
             showLoading(1);
             loadSourceHealth();  // statuses for the source menu fill in in the background
             return 0;
-        }
-
-        // "Not working, try next": remember it for this title and move on
-        window.reportSourceBroken = async function() {
-            if (currentSourceIndex < 0) return;
-            const broken = currentSourceIndex;
-            recordVerdict(broken, 'broken');
-            const order = sourceTryOrder();
-            // The sources after this one in try order, then the ones before it
-            const start = order.indexOf(broken);
-            const candidates = [...order.slice(start + 1), ...order.slice(0, start)]
-                .filter(i => viewerVerdict(i) !== 'broken');
-            for (const i of candidates) {
-                if (await checkSource(i)) {
-                    switchSource(i);
-                    return;
-                }
-            }
-            showToast('No other source left to try');
-        };
-
-        function updateReportButton() {
-            const button = document.getElementById('reportSourceButton');
-            if (!button) return;
-            button.hidden = currentSourceIndex < 0;
-            const label = document.getElementById('reportSourceTitle');
-            if (label) label.textContent = `Source ${currentSourceIndex + 1} not working?`;
         }
 
         // Tag the sources whose own player we theme like Netflix (see prepareSourceUrl)

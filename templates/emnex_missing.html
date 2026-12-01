@@ -17,15 +17,5 @@
         <p>This episode isn't available on Source 1 (EmnexAnime).</p>
         <p class="hint" id="hint">Pick another source from the Source menu at the top right.</p>
     </div>
-    <script>
-        // Inside HomeFlix's player: mark this source as not working for this episode
-        // and move on to the next one, as the "not working?" button does
-        try {
-            if (window.parent !== window && typeof window.parent.reportSourceBroken === 'function') {
-                document.getElementById('hint').textContent = 'Trying the next source…';
-                window.parent.reportSourceBroken();
-            }
-        } catch (e) { /* opened on its own */ }
-    </script>
 </body>
 </html>
