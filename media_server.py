@@ -1049,23 +1049,13 @@ def anime_open(kind, tmdb_id):
 
 @app.route('/api/anime/title/<kind>/<int:tmdb_id>')
 def api_anime_title(kind, tmdb_id):
-    """IMDb ID of an anime card, for its My List button (My List stores IMDb IDs).
-
-    in_library says whether HomeFlix has the title: My List only shows titles it has.
-    """
+    """IMDb ID of an anime card, for its My List button (My List stores IMDb IDs)"""
     if kind not in ('tv', 'movie'):
         return jsonify({'success': False, 'error': "kind must be 'tv' or 'movie'"}), 400
     imdb_id = get_imdb_id(tmdb_id, kind)
     if not imdb_id:
         return jsonify({'success': False, 'error': 'No IMDb ID on TMDB yet'}), 404
-    try:
-        with _user_db() as db_service:
-            title = (db_service.get_movie_by_imdb_id(imdb_id) if kind == 'movie'
-                     else db_service.get_tvshow_by_imdb_id(imdb_id))
-        return jsonify({'success': True, 'imdb_id': imdb_id, 'in_library': title is not None})
-    except Exception as e:
-        logger.error(f"Error looking up anime title {kind}/{tmdb_id}: {e}")
-        return jsonify({'success': False, 'error': 'Lookup failed'}), 500
+    return jsonify({'success': True, 'imdb_id': imdb_id})
 
 
 @app.route('/load_more_movies/<int:page>')
@@ -1936,6 +1926,19 @@ def search_suggestions():
         logger.error(f"Error in search_suggestions: {e}")
         return jsonify({'results': []})
 
+def _add_my_list_posters(items: List[Dict[str, Any]]) -> None:
+    """Fill the poster of My List items that aren't in the library (anime) from TMDB (cached)"""
+    for item in items:
+        if item.get('poster_url') or not item.get('tmdb_id'):
+            continue
+        kind = 'movie' if item.get('type') == 'movie' else 'tv'
+        try:
+            details = get_cached_tmdb_data(f"{api_config.TMDB_BASE_URL}/{kind}/{item['tmdb_id']}", "")
+            item['poster_url'] = tmdb_poster_url(details.get('poster_path'))
+        except Exception as e:
+            logger.warning(f"No poster for My List item {kind}/{item.get('tmdb_id')}: {e}")
+
+
 @app.route('/api/my-list', methods=['GET', 'POST'])
 def api_my_list():
     """Get My List items or add/remove items via AJAX"""
@@ -1944,6 +1947,7 @@ def api_my_list():
         try:
             with _user_db() as db_service:
                 my_list = db_service.get_my_list()
+            _add_my_list_posters(my_list)
             
             return jsonify({
                 'success': True,

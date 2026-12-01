@@ -609,8 +609,11 @@ class DatabaseService:
                 item_dict['id'] = media_item.imdb_id  # Use imdb_id as id for frontend compatibility
                 result.append(item_dict)
             else:
-                # Fallback if item not found in database - skip it
-                pass
+                # Not in the HomeFlix library (most anime): keep it with what My List stored.
+                # /api/my-list adds the poster from TMDB (see _add_my_list_posters).
+                item_dict = item.to_dict()
+                item_dict['poster_url'] = None
+                result.append(item_dict)
         
         return result
     

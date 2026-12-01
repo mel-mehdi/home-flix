@@ -218,7 +218,6 @@
         try {
             const info = await lookupTitle(box);
             if (!info.success) { notify(`"${title}" can't be added: it has no IMDb ID yet`, 'info'); return; }
-            if (!info.in_library) { notify(`"${title}" isn't in the HomeFlix library yet, so it can't go in My List`, 'info'); return; }
             const action = inMyList.has(key) ? 'remove' : 'add';
             const response = await fetch('/api/my-list', {
                 method: 'POST',
