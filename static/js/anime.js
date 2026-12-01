@@ -63,13 +63,17 @@
             card.rating ? `<span class="anime-score">★ ${Number(card.rating).toFixed(1)}</span>` : '',
             card.year ? `<span>${escapeHtml(card.year)}</span>` : '',
         ].join('');
+        const actions = document.getElementById('animeActionsTemplate');
         return `
             <article class="anime-card">
-                <a href="${openUrl}" class="anime-poster" aria-label="${escapeHtml(card.title)}">
-                    ${poster}
-                    <span class="anime-badges"><span class="anime-badge">${card.kind === 'tv' ? 'TV' : 'Movie'}</span></span>
-                    <span class="anime-play" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span>
-                </a>
+                <div class="anime-poster-box" data-kind="${card.kind}" data-tmdb-id="${card.tmdb_id}"
+                     data-title="${escapeHtml(card.title)}" data-play-url="${openUrl}?play=1" data-open-url="${openUrl}">
+                    <a href="${openUrl}" class="anime-poster" aria-label="${escapeHtml(card.title)}">
+                        ${poster}
+                        <span class="anime-badges"><span class="anime-badge">${card.kind === 'tv' ? 'TV' : 'Movie'}</span></span>
+                    </a>
+                    ${actions ? actions.innerHTML : ''}
+                </div>
                 <a href="${openUrl}" class="anime-card-title">${escapeHtml(card.title)}</a>
                 <div class="anime-card-meta">${meta}</div>
             </article>`;
@@ -107,6 +111,7 @@
                 const data = await response.json();
                 if (requestId !== state.request) return;
                 grid.insertAdjacentHTML('beforeend', data.items.map(cardHtml).join(''));
+                markListButtons(grid);
                 status.textContent = grid.children.length ? '' : 'No anime found for this filter.';
                 state.hasMore = Boolean(data.has_more);
             } catch (err) {
@@ -159,9 +164,113 @@
         load(true);
     }
 
+    // ---------- Poster hover buttons: Play, My List, Like, More info (same as the home cards) ----------
+    const ADD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" fill="currentColor"/></svg>';
+    const CHECK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z" fill="currentColor"/></svg>';
+    const inMyList = new Set();     // "movie:<tmdb id>" / "series:<tmdb id>"
+    const titleLookups = new Map(); // same key -> promise of /api/anime/title answer
+
+    function listKey(box) {
+        return `${box.dataset.kind === 'tv' ? 'series' : 'movie'}:${box.dataset.tmdbId}`;
+    }
+
+    function notify(message, type) {
+        if (typeof homeflixApp !== 'undefined') homeflixApp.showNotification(message, type);
+    }
+
+    // Show + or a check on every My List button of the page (the same title can be in several rows)
+    function markListButtons(root) {
+        (root || document).querySelectorAll('.anime-poster-box').forEach(box => {
+            const button = box.querySelector('[data-action="list"]');
+            if (!button) return;
+            const added = inMyList.has(listKey(box));
+            button.innerHTML = added ? CHECK_ICON : ADD_ICON;
+            button.setAttribute('aria-label', added ? 'Remove from My List' : 'Add to My List');
+            button.title = button.getAttribute('aria-label');
+        });
+    }
+
+    async function loadMyList() {
+        try {
+            const response = await fetch('/api/my-list');
+            const data = await response.json();
+            (data.items || []).forEach(item => {
+                if (item.tmdb_id) inMyList.add(`${item.type}:${item.tmdb_id}`);
+            });
+            markListButtons();
+        } catch (err) { /* buttons keep their + */ }
+    }
+
+    function lookupTitle(box) {
+        const key = listKey(box);
+        if (!titleLookups.has(key)) {
+            const lookup = fetch(`/api/anime/title/${box.dataset.kind}/${box.dataset.tmdbId}`).then(r => r.json());
+            lookup.catch(() => titleLookups.delete(key));  // a failed lookup is tried again next click
+            titleLookups.set(key, lookup);
+        }
+        return titleLookups.get(key);
+    }
+
+    async function toggleMyList(box, button) {
+        const key = listKey(box);
+        const title = box.dataset.title;
+        button.disabled = true;
+        try {
+            const info = await lookupTitle(box);
+            if (!info.success) { notify(`"${title}" can't be added: it has no IMDb ID yet`, 'info'); return; }
+            if (!info.in_library) { notify(`"${title}" isn't in the HomeFlix library yet, so it can't go in My List`, 'info'); return; }
+            const action = inMyList.has(key) ? 'remove' : 'add';
+            const response = await fetch('/api/my-list', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action, type: key.split(':')[0], id: info.imdb_id, tmdb_id: Number(box.dataset.tmdbId), title }),
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            if (action === 'add') inMyList.add(key); else inMyList.delete(key);
+            markListButtons();
+            notify(action === 'add' ? `Added "${title}" to My List` : `Removed "${title}" from My List`,
+                action === 'add' ? 'success' : 'info');
+        } catch (err) {
+            notify("Couldn't update My List. Try again.", 'error');
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    function initActions() {
+        document.addEventListener('click', event => {
+            const button = event.target.closest('.anime-action');
+            if (!button) return;
+            const box = button.closest('.anime-poster-box');
+            if (!box) return;
+            event.preventDefault();
+            switch (button.dataset.action) {
+                case 'play':
+                    window.location.href = box.dataset.playUrl;
+                    break;
+                case 'more':
+                    window.location.href = box.dataset.openUrl;
+                    break;
+                case 'list':
+                    toggleMyList(box, button);
+                    break;
+                case 'like': {
+                    // Like on the home cards is only on this screen too: nothing is saved
+                    const liked = button.getAttribute('aria-pressed') !== 'true';
+                    button.setAttribute('aria-pressed', String(liked));
+                    notify(liked ? `You liked "${box.dataset.title}"` : `You unliked "${box.dataset.title}"`,
+                        liked ? 'success' : 'info');
+                    break;
+                }
+            }
+        });
+        loadMyList();
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         initSpotlight();
         initRows();
+        initActions();
         initBrowse();
     });
 })();

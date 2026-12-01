@@ -358,38 +358,91 @@
     font-weight: 800;
 }
 
-.anime-play {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 52px;
-    height: 52px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 50%;
-    background: var(--hf-red, #e50914);
-    color: #fff;
-    box-shadow: 0 8px 24px var(--hf-red-glow, rgba(229, 9, 20, 0.35));
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.8);
-    transition: opacity 0.25s ease, transform 0.25s var(--hf-ease, ease);
+/* Poster plus its hover buttons; the whole box lifts on hover, like the home page cards */
+.anime-poster-box {
+    position: relative;
+    z-index: 1;
+    border-radius: var(--hf-radius, 10px);
+    transition: transform 0.35s var(--hf-ease, ease), box-shadow 0.35s var(--hf-ease, ease);
 }
 
-.anime-poster:hover,
-.anime-poster:focus-visible {
+.anime-poster-box:hover,
+.anime-poster-box:focus-within {
     transform: translateY(-4px);
     box-shadow: 0 0 0 2px var(--hf-red, #e50914), 0 16px 36px rgba(0, 0, 0, 0.6), 0 0 30px var(--hf-red-glow, rgba(229, 9, 20, 0.35));
 }
 
-.anime-poster:hover img {
+.anime-poster-box:hover .anime-poster img {
     transform: scale(1.06);
 }
 
-.anime-poster:hover .anime-play,
-.anime-poster:focus-visible .anime-play {
+/* Play, My List, Like and More info: same look as .metadata-top on the home cards (theme.css) */
+.anime-actions {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 40px 10px 10px;
+    border-radius: 0 0 var(--hf-radius, 10px) var(--hf-radius, 10px);
+    background: linear-gradient(to top, rgba(8, 8, 8, 0.95) 0%, rgba(8, 8, 8, 0.7) 55%, rgba(8, 8, 8, 0) 100%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s var(--hf-ease, ease);
+}
+
+.anime-poster-box:hover .anime-actions,
+.anime-poster-box:focus-within .anime-actions {
     opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
+    pointer-events: auto;
+}
+
+.anime-page .anime-action {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    border-radius: 50%;
+    background-color: rgba(8, 8, 8, 0.6);
+    color: #fff;
+    cursor: pointer;
+    transition: background-color 0.2s var(--hf-ease, ease), border-color 0.2s var(--hf-ease, ease), transform 0.2s var(--hf-ease, ease);
+}
+
+.anime-page .anime-action:hover,
+.anime-page .anime-action:focus-visible {
+    border-color: #fff;
+    background-color: rgba(255, 255, 255, 0.15);
+    transform: scale(1.12);
+}
+
+.anime-page .anime-action-play {
+    border-color: var(--hf-red, #e50914);
+    background-color: var(--hf-red, #e50914);
+}
+
+.anime-page .anime-action-play:hover,
+.anime-page .anime-action-play:focus-visible {
+    border-color: var(--hf-red-hover, #f40612);
+    background-color: var(--hf-red-hover, #f40612);
+}
+
+.anime-page .anime-action[aria-pressed="true"] {
+    border-color: var(--hf-red, #e50914);
+    background-color: var(--hf-red, #e50914);
+}
+
+.anime-action svg {
+    width: 18px;
+    height: 18px;
 }
 
 .anime-card-title {
@@ -563,9 +616,5 @@
     .anime-grid {
         grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
         gap: 18px 12px;
-    }
-
-    .anime-play {
-        display: none;
     }
 }

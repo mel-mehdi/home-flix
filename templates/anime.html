@@ -15,6 +15,24 @@
 <body class="anime-body">
     {% with active='anime' %}{% include '_subpage_nav.html' %}{% endwith %}
 
+    {# Hover buttons on a poster, the same as the home page cards (handled in anime.js) #}
+    {% macro anime_actions() %}
+    <div class="anime-actions">
+        <button type="button" class="anime-action anime-action-play" data-action="play" aria-label="Play">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+        </button>
+        <button type="button" class="anime-action" data-action="list" aria-label="Add to My List" title="Add to My List">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" fill="currentColor"/></svg>
+        </button>
+        <button type="button" class="anime-action" data-action="like" aria-label="Like" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z" fill="currentColor"/></svg>
+        </button>
+        <button type="button" class="anime-action" data-action="more" aria-label="More info" title="More info">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z" fill="currentColor"/></svg>
+        </button>
+    </div>
+    {% endmacro %}
+
     {# One poster card. `card` comes from anime_catalog.py; `ranked` shows the big rank number. #}
     {% macro anime_card(card, ranked=false) %}
     {% set open_url = '/anime/open/' ~ card.kind ~ '/' ~ card.tmdb_id %}
@@ -25,6 +43,8 @@
     {% endif %}
     <article class="anime-card{% if ranked %} anime-card-ranked{% endif %}">
         {% if ranked %}<span class="anime-rank" aria-label="Rank {{ card.rank }}">{{ card.rank }}</span>{% endif %}
+        <div class="anime-poster-box" data-kind="{{ card.kind }}" data-tmdb-id="{{ card.tmdb_id }}"
+             data-title="{{ card.title }}" data-play-url="{{ play_url }}" data-open-url="{{ open_url }}">
         <a href="{{ play_url if card.episode else open_url }}" class="anime-poster" aria-label="{{ card.title }}">
             {% if card.poster %}
             <img src="{{ card.poster }}" alt="" loading="lazy">
@@ -37,10 +57,9 @@
                 {% endif %}
                 <span class="anime-badge">{{ 'TV' if card.kind == 'tv' else 'Movie' }}</span>
             </span>
-            <span class="anime-play" aria-hidden="true">
-                <svg width="22" height="22" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
-            </span>
         </a>
+        {{ anime_actions() }}
+        </div>
         <a href="{{ open_url }}" class="anime-card-title">{{ card.title }}</a>
         <div class="anime-card-meta">
             {% if card.rating %}<span class="anime-score">★ {{ "%.1f"|format(card.rating) }}</span>{% endif %}
@@ -150,6 +169,7 @@
     <script src="/static/js/navigation.js"></script>
     <script src="/static/js/ui-components.js"></script>
     <script src="/static/js/my-list.js"></script>
+    <template id="animeActionsTemplate">{{ anime_actions() }}</template>
     <script src="/static/js/anime.js?v={{ asset_version }}"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {

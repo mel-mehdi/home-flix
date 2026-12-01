@@ -1047,6 +1047,27 @@ def anime_open(kind, tmdb_id):
     return redirect(f'/series/{imdb_id}')
 
 
+@app.route('/api/anime/title/<kind>/<int:tmdb_id>')
+def api_anime_title(kind, tmdb_id):
+    """IMDb ID of an anime card, for its My List button (My List stores IMDb IDs).
+
+    in_library says whether HomeFlix has the title: My List only shows titles it has.
+    """
+    if kind not in ('tv', 'movie'):
+        return jsonify({'success': False, 'error': "kind must be 'tv' or 'movie'"}), 400
+    imdb_id = get_imdb_id(tmdb_id, kind)
+    if not imdb_id:
+        return jsonify({'success': False, 'error': 'No IMDb ID on TMDB yet'}), 404
+    try:
+        with _user_db() as db_service:
+            title = (db_service.get_movie_by_imdb_id(imdb_id) if kind == 'movie'
+                     else db_service.get_tvshow_by_imdb_id(imdb_id))
+        return jsonify({'success': True, 'imdb_id': imdb_id, 'in_library': title is not None})
+    except Exception as e:
+        logger.error(f"Error looking up anime title {kind}/{tmdb_id}: {e}")
+        return jsonify({'success': False, 'error': 'Lookup failed'}), 500
+
+
 @app.route('/load_more_movies/<int:page>')
 def load_more_movies(page):
     """Load more movies for AJAX"""
