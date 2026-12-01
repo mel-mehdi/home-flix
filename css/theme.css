@@ -847,10 +847,33 @@ body {
     color: #e6e6e6;
 }
 
+/* One line of buttons on wider screens: the row may run past the 800px text column */
 .movie-action-buttons,
 .series-action-buttons {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    width: max-content;
+    max-width: calc(100vw - 32px);
     gap: 12px;
+}
+
+.movie-action-buttons > *,
+.series-action-buttons > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.movie-action-buttons .btn-like,
+.series-action-buttons .btn-like {
+    padding: 0 16px;  /* icon only */
+}
+
+/* Phones: not enough room for one line */
+@media (max-width: 768px) {
+    .movie-action-buttons,
+    .series-action-buttons {
+        flex-wrap: wrap;
+        width: auto;
+    }
 }
 
 .btn-play,
