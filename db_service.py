@@ -1026,8 +1026,7 @@ class DatabaseService:
     def watched_counts_by_tmdb(self) -> Dict[tuple, int]:
         """Watched marks per title by TMDB ID: {('movie'|'series', tmdb_id): number of marks}.
 
-        A movie has one mark; a series one per watched episode. Used by the anime page,
-        whose cards only know TMDB IDs.
+        A movie has one mark; a series one per watched episode. Used by /api/tmdb_watched.
         """
         from database import WatchedItems
 

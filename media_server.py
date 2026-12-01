@@ -1076,10 +1076,11 @@ def _tmdb_seasons(tmdb_id: int) -> List[Dict[str, int]]:
             for season in details.get('seasons') or [] if (season.get('season_number') or 0) > 0]
 
 
-@app.route('/api/anime/watched')
-def api_anime_watched_list():
-    """Anime marked as watched, as "movie:<tmdb id>" / "series:<tmdb id>": a movie with its
-    mark, a series once every episode is marked (as the series page counts it)"""
+@app.route('/api/tmdb_watched')
+def api_tmdb_watched_list():
+    """Titles marked as watched, as "movie:<tmdb id>" / "series:<tmdb id>": a movie with its
+    mark, a series once every episode is marked (as the series page counts it).
+    For pages whose cards know TMDB IDs (anime page, home page buttons)."""
     try:
         with _user_db() as db_service:
             counts = db_service.watched_counts_by_tmdb()
@@ -1096,13 +1097,13 @@ def api_anime_watched_list():
                 watched.append(f'series:{tmdb_id}')
         return jsonify({'success': True, 'watched': watched})
     except Exception as e:
-        logger.error(f"Error listing watched anime: {e}")
+        logger.error(f"Error listing watched titles: {e}")
         return jsonify({'success': False, 'watched': []}), 500
 
 
-@app.route('/api/anime/watched/<kind>/<int:tmdb_id>', methods=['POST'])
-def api_anime_mark_watched(kind, tmdb_id):
-    """Mark an anime card's title watched or not: {"watched": true|false, "title": "..."}.
+@app.route('/api/tmdb_watched/<kind>/<int:tmdb_id>', methods=['POST'])
+def api_tmdb_mark_watched(kind, tmdb_id):
+    """Mark a title watched or not by its TMDB ID: {"watched": true|false, "title": "..."}.
     A series is marked episode by episode, like "Mark Series Watched" on its page."""
     if kind not in ('tv', 'movie'):
         return jsonify({'success': False, 'error': "kind must be 'tv' or 'movie'"}), 400
@@ -1130,7 +1131,7 @@ def api_anime_mark_watched(kind, tmdb_id):
                 success = db_service.unmark_series_as_watched(media_id=imdb_id)
         return jsonify({'success': bool(success), 'watched': watched})
     except Exception as e:
-        logger.error(f"Error marking anime {kind}/{tmdb_id} watched: {e}")
+        logger.error(f"Error marking {kind}/{tmdb_id} watched: {e}")
         return jsonify({'success': False, 'error': 'Could not update'}), 500
 
 

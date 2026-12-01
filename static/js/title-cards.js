@@ -9,7 +9,7 @@ function setupTitleCardInteractions() {
 
         // Continue Watching cards: card or play button resumes in the player where the viewer stopped
         if (card.dataset.resumeUrl &&
-            !e.target.closest('.title-card-add-button, .title-card-like-button, .title-card-expand-button, .remove-from-continue-watching')) {
+            !e.target.closest('.title-card-add-button, .title-card-like-button, .title-card-expand-button, .title-card-watch-button, .remove-from-continue-watching')) {
             e.stopPropagation();
             window.location.href = card.dataset.resumeUrl;
             return;
@@ -56,7 +56,7 @@ function setupTitleCardInteractions() {
         }
 
         // Card click (if not clicking any button; the Continue Watching remove button has its own onclick)
-        if (!e.target.closest('.title-card-play-button, .title-card-add-button, .title-card-like-button, .title-card-expand-button, .remove-from-continue-watching')) {
+        if (!e.target.closest('.title-card-play-button, .title-card-add-button, .title-card-like-button, .title-card-expand-button, .title-card-watch-button, .remove-from-continue-watching')) {
             const type = card.dataset.type;
             const id = card.dataset.id;
             if (type === 'series') {

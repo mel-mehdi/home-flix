@@ -1262,3 +1262,74 @@ body {
         font-size: 15px;
     }
 }
+
+/* ---------- Mark as watched (watched-buttons.js): card hover bar and home banner ---------- */
+.title-card-watch-button {
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    background-color: rgba(8, 8, 8, 0.6);
+    color: #fff;
+    cursor: pointer;
+    transition: background-color 0.2s var(--hf-ease), border-color 0.2s var(--hf-ease), transform 0.2s var(--hf-ease);
+}
+
+.title-card-watch-button:hover,
+.title-card-watch-button:focus-visible {
+    border-color: #fff;
+    background-color: rgba(255, 255, 255, 0.15);
+    outline: none;
+}
+
+.title-card-watch-button svg {
+    width: 18px;
+    height: 18px;
+}
+
+/* Watched: green, like "Unmark Series Watched" on the series page */
+.title-card-watch-button.is-watched,
+.hero-watch-btn.is-watched {
+    border-color: rgba(70, 211, 105, 0.8);
+    background-color: rgba(70, 211, 105, 0.3);
+}
+
+.title-card-watch-button.is-busy,
+.hero-watch-btn.is-busy {
+    opacity: 0.5;
+    pointer-events: none;
+}
+
+/* Home grid cards are 150px+ wide: five 24px buttons fit with tighter spacing */
+.home-grid .metadata-top {
+    gap: 4px;
+    padding: 8px 6px;
+}
+
+.home-grid .title-card-play-button,
+.home-grid .title-card-add-button,
+.home-grid .title-card-like-button,
+.home-grid .title-card-expand-button,
+.home-grid .title-card-watch-button {
+    width: 24px;
+    height: 24px;
+    min-width: 0;
+    min-height: 0;
+}
+
+.home-grid .metadata-top svg {
+    width: 14px;
+    height: 14px;
+}
+
+/* Phones hide the like button on narrow cards (above); the watch button follows the others */
+@media (max-width: 768px) {
+    .title-card-watch-button {
+        width: 26px;
+        height: 26px;
+    }
+}

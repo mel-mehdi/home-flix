@@ -212,7 +212,7 @@
 
     async function loadWatched() {
         try {
-            const data = await (await fetch('/api/anime/watched')).json();
+            const data = await (await fetch('/api/tmdb_watched')).json();
             (data.watched || []).forEach(key => watched.add(key));
             markListButtons();
         } catch (err) { /* buttons keep their unwatched look */ }
@@ -224,7 +224,7 @@
         const mark = !watched.has(key);
         button.disabled = true;
         try {
-            const response = await fetch(`/api/anime/watched/${box.dataset.kind}/${box.dataset.tmdbId}`, {
+            const response = await fetch(`/api/tmdb_watched/${box.dataset.kind}/${box.dataset.tmdbId}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ watched: mark, title }),
