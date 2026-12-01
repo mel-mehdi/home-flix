@@ -96,99 +96,49 @@
 
             <!-- Source Selector Menu -->
             <div class="source-backdrop" id="sourceBackdrop" onclick="hideSourceMenu()" hidden></div>
-            <div class="source-menu" id="sourceMenu" role="dialog" aria-modal="true" aria-labelledby="sourceMenuTitle" hidden>
-                <div class="source-menu-header">
-                    <div>
-                        <h3 id="sourceMenuTitle">Video source</h3>
-                        <p class="source-menu-subtitle">Pick another server if the video won't start or keeps buffering.</p>
-                    </div>
-                    <button class="close-menu-btn" type="button" onclick="hideSourceMenu()" aria-label="Close">
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" fill="currentColor"/>
-                        </svg>
-                    </button>
-                </div>
-
-                <button class="source-report" id="reportSourceButton" type="button" onclick="reportSourceBroken()" hidden>
+            <div class="source-menu" id="sourceMenu" role="dialog" aria-modal="true" aria-label="Source and subtitles" hidden>
+                <button class="close-menu-btn" type="button" onclick="hideSourceMenu()" aria-label="Close">
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M6 18l8.5-6L6 6v12zm10-12v12h2V6h-2z" fill="currentColor"/>
+                        <path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" fill="currentColor"/>
                     </svg>
-                    <span class="source-report-text">
-                        <strong id="reportSourceTitle">Source 1 not working?</strong>
-                        <span>Mark it and try the next source</span>
-                    </span>
                 </button>
-
-                <ul class="source-list" role="listbox" aria-labelledby="sourceMenuTitle">
-                    {% for source in embed_sources or [] %}
-                    <li>
-                        <button class="source-option" type="button" role="option" aria-selected="false"
-                                data-index="{{ loop.index0 }}" onclick="switchSource({{ loop.index0 }})">
-                            <span class="source-check" aria-hidden="true">
-                                <svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" fill="currentColor"/></svg>
-                            </span>
-                            <span class="source-info-text">
-                                <span class="source-name">
-                                    Source {{ loop.index }}
-                                    <span class="source-tag source-tag-playing">Playing</span>
-                                    <span class="source-tag source-tag-themed" hidden>Netflix style</span>
-                                </span>
-                                <span class="source-domain">{{ 'HomeFlix anime player' if source.startswith('/') else source.split('/')[2] }}</span>
-                            </span>
-                            <span class="source-status" data-status="unknown">
-                                <span class="status-dot"></span>
-                                <span class="status-text"></span>
-                            </span>
-                        </button>
-                    </li>
-                    {% endfor %}
-                </ul>
-
-                {% if tmdb_id %}
-                <!-- Arabic subtitles for any video (see "Arabic subtitles" in the script) -->
-                <section class="arabic-subs" aria-labelledby="arabicSubsTitle">
-                    <div class="arabic-subs-row">
-                        <span class="arabic-subs-title" id="arabicSubsTitle">Arabic subtitles</span>
-                        <button type="button" class="arabic-subs-toggle" id="arabicToggle" aria-pressed="true"
-                                onclick="toggleArabicSubtitles()">On</button>
-                    </div>
-                    <p class="arabic-subs-status" id="arabicStatus">Looking for Arabic subtitles…</p>
-                    <div class="arabic-subs-row" id="arabicTimingRow" hidden>
-                        <span class="arabic-subs-label">Timing</span>
-                        <span class="arabic-subs-steps">
-                            <button type="button" class="arabic-subs-step" onclick="shiftArabicSubtitles(-0.5)"
-                                    aria-label="Show subtitles half a second earlier">−0.5 s</button>
-                            <span class="arabic-subs-offset" id="arabicOffset">0 s</span>
-                            <button type="button" class="arabic-subs-step" onclick="shiftArabicSubtitles(0.5)"
-                                    aria-label="Show subtitles half a second later">+0.5 s</button>
-                        </span>
-                    </div>
-                </section>
-                {% endif %}
-
-                <details class="source-help">
-                    <summary>
-                        <span>Video not playing?</span>
-                        <svg class="source-help-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z" fill="currentColor"/></svg>
-                    </summary>
-                    <ul class="source-help-tips">
-                        <li>Give it a few seconds to buffer.</li>
-                        <li>Press "not working?" above to skip to the next source.</li>
-                        <li>Pause your ad blocker for this page.</li>
-                        <li>Refresh the page or check your connection.</li>
-                    </ul>
+                <div class="menu-columns">
+                    <section class="menu-column">
+                        <h3 class="menu-column-title" id="sourceMenuTitle">Source</h3>
+                        <ul class="source-list" role="listbox" aria-labelledby="sourceMenuTitle">
+                            {% for source in embed_sources or [] %}
+                            <li>
+                                <button class="source-option menu-option" type="button" role="option" aria-selected="false"
+                                        data-index="{{ loop.index0 }}" onclick="switchSource({{ loop.index0 }})">
+                                    <svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" fill="currentColor"/></svg>
+                                    <span>Source {{ loop.index }}</span>
+                                </button>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                    </section>
                     {% if tmdb_id %}
-                    {# These two also play when opened on their own; most other sources only play inside a frame #}
-                    {% set episode_path = '' if type == 'movie' else '/' ~ (season or 1) ~ '/' ~ (episode or 1) %}
-                    <p class="source-help-label">Open in a new tab</p>
-                    <div class="direct-link-buttons">
-                        <a href="https://vidlink.pro/{{ 'movie' if type == 'movie' else 'tv' }}/{{ tmdb_id }}{{ episode_path }}"
-                           target="_blank" rel="noopener noreferrer" class="direct-link-btn">VidLink ↗</a>
-                        <a href="https://vidrock.net/{{ 'movie' if type == 'movie' else 'tv' }}/{{ tmdb_id }}{{ episode_path }}"
-                           target="_blank" rel="noopener noreferrer" class="direct-link-btn">VidRock ↗</a>
-                    </div>
+                    <section class="menu-column">
+                        <h3 class="menu-column-title" id="subtitlesMenuTitle">Subtitles</h3>
+                        <ul class="source-list" role="listbox" aria-labelledby="subtitlesMenuTitle">
+                            <li>
+                                <button class="menu-option" type="button" role="option" id="subsOff"
+                                        onclick="setArabicSubtitles(false)">
+                                    <svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" fill="currentColor"/></svg>
+                                    <span>Off</span>
+                                </button>
+                            </li>
+                            <li id="subsArabicRow" hidden>
+                                <button class="menu-option" type="button" role="option" id="subsArabic"
+                                        onclick="setArabicSubtitles(true)">
+                                    <svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" fill="currentColor"/></svg>
+                                    <span>Arabic</span>
+                                </button>
+                            </li>
+                        </ul>
+                    </section>
                     {% endif %}
-                </details>
+                </div>
             </div>
         </div>
     </div>
@@ -550,18 +500,14 @@
             return Boolean(src) && prepareSourceUrl(src, 0) !== src;
         }
 
-        // Resume at `seconds`, moving to a source that can open there if the current one can't
+        // Resume at `seconds` on the current source (never moves to another source by itself;
+        // a source that can't jump ahead gets a toast telling the viewer where to skip to)
         async function resumeAt(seconds) {
             startTrackingFrom(seconds);
             pendingStartAt = seconds;
             if (currentSourceIndex < 0) return;  // selectWorkingSource applies pendingStartAt
 
-            let target = currentSourceIndex;
-            if (!supportsStartAt(target)) {
-                for (let i = 0; i < embedSources.length; i++) {
-                    if (supportsStartAt(i) && await checkSource(i)) { target = i; break; }
-                }
-            }
+            const target = currentSourceIndex;
             showLoading(target + 1);
             loadSource(target, seconds);
             announceResume(target, seconds);
@@ -724,7 +670,6 @@
             checking: 'Checking…', works: 'Worked', broken: 'Not working',
             blocked: "Can't embed", down: 'Site down', missing: 'Not on this site', unknown: ''
         };
-        const HEALTH_WAIT_MS = 2500;  // never hold the first video longer than this for the check
         const sourceHealth = {};      // index -> 'up' | 'down' | 'refused' | 'missing' | 'unknown'
         let healthRequest = null;
         const historyKey = `homeflix:sources:${imdbId}:${season ?? 0}:${episode ?? 0}`;
@@ -804,15 +749,13 @@
             return embedSources.map((_, i) => i).sort((a, b) => rank(a) - rank(b) || a - b);
         }
 
-        // The first source in try order that isn't refused by the site. The health check
-        // gets HEALTH_WAIT_MS; after that the usual order is used and statuses fill in later.
+        // The player always opens on Source 1: it never picks another source by itself.
+        // The viewer changes source from the menu or with "Not working, try next".
         async function selectWorkingSource() {
+            if (!embedSources.length) return -1;
             showLoading(1);
-            await Promise.race([loadSourceHealth(), new Promise(r => setTimeout(r, HEALTH_WAIT_MS))]);
-            for (const i of sourceTryOrder()) {
-                if (sourceHealth[i] !== 'refused') { showLoading(i + 1); return i; }
-            }
-            return -1;
+            loadSourceHealth();  // statuses for the source menu fill in in the background
+            return 0;
         }
 
         // "Not working, try next": remember it for this title and move on
@@ -889,7 +832,7 @@
         // Up/down arrows move between sources while the menu is open
         document.getElementById('sourceMenu').addEventListener('keydown', (e) => {
             if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-            const options = [...document.querySelectorAll('.source-option')];
+            const options = [...document.querySelectorAll('#sourceMenu .menu-option')].filter(o => o.offsetParent);
             const current = options.indexOf(document.activeElement);
             const next = e.key === 'ArrowDown'
                 ? Math.min(options.length - 1, current + 1)
@@ -969,37 +912,24 @@
                 .catch(() => { arabicState = 'none'; updateArabicUI(); });
         }
 
-        window.toggleArabicSubtitles = function() {
-            arabicOn = !arabicOn;
+        window.setArabicSubtitles = function(on) {
+            arabicOn = on;
             try { localStorage.setItem(ARABIC_KEY, arabicOn ? 'on' : 'off'); } catch (e) { /* private mode */ }
             updateArabicUI();
         };
 
-        window.shiftArabicSubtitles = function(step) {
-            arabicOffset = Math.round((arabicOffset + step) * 10) / 10;
-            updateArabicUI();
-        };
-
+        // Subtitles column: "Arabic" is listed only when a file was found and this source can show it
         function updateArabicUI() {
-            const toggle = document.getElementById('arabicToggle');
-            const status = document.getElementById('arabicStatus');
-            if (!toggle || !status) return;
-            toggle.textContent = arabicOn ? 'On' : 'Off';
-            toggle.setAttribute('aria-pressed', String(arabicOn));
-            const mode = arabicMode(currentSourceIndex);
-            const able = embedSources.map((_, i) => i).filter(i => arabicMode(i) === 'overlay')
-                .map(i => `Source ${i + 1}`);
-            let text;
-            if (mode === 'own') text = "Source 1 has its own: ⋮ › Subtitles in its player.";
-            else if (arabicState === 'searching') text = 'Looking for Arabic subtitles…';
-            else if (arabicState === 'none') text = 'No Arabic subtitles found for this video.';
-            else if (!arabicOn) text = `${arabicTrack.label} found, turned off.`;
-            else if (mode === 'overlay') text = `${arabicTrack.label}, shown over this source's video. Turn off the source's own captions (CC) to avoid two lines.`;
-            else text = `${arabicTrack.label} found, but this source can't show it. Try ${able.join(', ') || 'another source'}.`;
-            status.textContent = text;
-            document.getElementById('arabicTimingRow').hidden = !(arabicOn && arabicState === 'found' && mode === 'overlay');
-            document.getElementById('arabicOffset').textContent =
-                `${arabicOffset > 0 ? '+' : ''}${arabicOffset} s`;
+            const off = document.getElementById('subsOff');
+            const arabic = document.getElementById('subsArabic');
+            if (!off || !arabic) return;
+            const available = arabicState === 'found' && arabicMode(currentSourceIndex) === 'overlay';
+            document.getElementById('subsArabicRow').hidden = !available;
+            const arabicActive = available && arabicOn;
+            off.classList.toggle('active', !arabicActive);
+            off.setAttribute('aria-selected', String(!arabicActive));
+            arabic.classList.toggle('active', arabicActive);
+            arabic.setAttribute('aria-selected', String(arabicActive));
         }
 
         // The overlay: the source's last reported time, counted on while it plays (at most
