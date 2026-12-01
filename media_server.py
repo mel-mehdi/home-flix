@@ -615,13 +615,24 @@ def watch_emnex_episode(anilist_id, episode_number):
         provider=source.get('provider') or 'EmnexAnime',
         track_type=source.get('type') or track_type,
         poster=source.get('image') or '',
-        title=f'Anime - Episode {episode_number}',
+        # Shown in the middle of the control bar; HomeFlix's player passes the show's name
+        title=request.args.get('title') or f'Episode {episode_number}',
+        episode_label=_emnex_episode_label(episode_number),
         # The settings menu lists this episode's servers (/api/emnex/servers/...)
         anilist_id=anilist_id,
         episode_number=episode_number,
         # For finding Arabic subtitles when the stream has none (/api/subtitles/arabic)
         arabic_lookup=_arabic_lookup_params(source.get('subtitles') or []),
     )
+
+
+def _emnex_episode_label(episode_number: int) -> str:
+    """"S1:E3" next to the title (TMDB numbering when HomeFlix's player gave it), "" for a movie"""
+    if request.args.get('kind') == 'movie':
+        return ''
+    season = request.args.get('s', type=int)
+    episode = request.args.get('e', type=int) or episode_number
+    return f'S{season}:E{episode}' if season else f'E{episode}'
 
 
 def _arabic_lookup_params(subtitles: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:

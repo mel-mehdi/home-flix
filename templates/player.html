@@ -123,6 +123,7 @@
     <script>
         const videoType = {{ type|tojson }};
         const videoTitle = {{ title|tojson }};
+        const showTitle = {{ (series_title or title)|tojson }};  // the show's name, for episodes
         const imdbId = {{ imdb_id|tojson }};
         const tmdbId = {{ (tmdb_id or '')|tojson }};
         const season = {% if season is defined and season is not none %}{{ season|int }}{% else %}null{% endif %};
@@ -174,6 +175,7 @@
                 // HomeFlix's own anime player (templates/emnex_player.html). Always set,
                 // even at 0, because supportsStartAt looks for a changed URL.
                 params.set('startAt', start);
+                params.set('title', showTitle);  // shown in its control bar
             } else if (host.includes('vidlink')) {
                 // Documented on vidlink.pro
                 params.set('primaryColor', NETFLIX_RED);
