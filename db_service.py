@@ -1,5 +1,5 @@
 from database import Movie, TVShow, get_db, close_db, MyList, WatchHistory, WatchedItems, User
-from sqlalchemy import text, desc, func
+from sqlalchemy import text, desc, func, or_
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import datetime
@@ -12,6 +12,9 @@ logger = logging.getLogger(__name__)
 
 _DUMMY_HASH = generate_password_hash('not a real password')
 
+
+# Watched this long (seconds), a title shows in Continue Watching even under 5%
+MIN_CONTINUE_SECONDS = 60
 
 class DatabaseService:
     """
@@ -1157,7 +1160,11 @@ class DatabaseService:
     
     def get_continue_watching(self, limit: int = 20) -> List[Dict[str, Any]]:
         """
-        Get continue watching items (5% - 90% progress)
+        Get continue watching items: at least 5% or 1 minute watched, and under 90%.
+
+        The minute matters for movies and series: most of their sources don't report the
+        video's time, so the player estimates it against a guessed length (2 h for a
+        movie), and 5% alone would take 6 minutes to reach.
         
         Args:
             limit: Maximum number of items to return
@@ -1169,7 +1176,8 @@ class DatabaseService:
         
         continue_watching = self._mine(WatchHistory)\
             .filter(
-                WatchHistory.progress_percent >= 5,
+                or_(WatchHistory.progress_percent >= 5,
+                    WatchHistory.progress_seconds >= MIN_CONTINUE_SECONDS),
                 WatchHistory.progress_percent < 90,
                 WatchHistory.is_completed == False
             )\

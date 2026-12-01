@@ -308,8 +308,10 @@
             if (!data || typeof data !== 'object') return;
             const time = Number(data.currentTime);
             const duration = Number(data.duration);
-            hasRealPlayerEvents = true;
+            // Only a real time switches off the page-open estimate (startFallbackTracking);
+            // a message without one would leave the progress stuck at 0
             if (Number.isFinite(time) && time >= 0) {
+                hasRealPlayerEvents = true;
                 currentProgress = time;
             }
             if (Number.isFinite(duration) && duration > 0) videoDuration = duration;
@@ -426,9 +428,10 @@
                 .then(response => response.json())
                 .then(data => {
                     const saved = data.success && data.progress;
-                    // Only offer to resume if not completed and progress is significant (>5% but <95%)
+                    // Offer to resume when not completed and past 5% or a minute (as Continue Watching)
                     if (saved && saved.progress_seconds > 0 && !saved.is_completed
-                        && saved.progress_percent > 5 && saved.progress_percent < 95) {
+                        && (saved.progress_percent > 5 || saved.progress_seconds >= 60)
+                        && saved.progress_percent < 95) {
                         showResumePrompt(saved.progress_seconds, saved.progress_percent);
                     } else {
                         startTrackingFrom(0);
