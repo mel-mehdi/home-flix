@@ -80,11 +80,11 @@
         if (!grid) return;
         const genresBox = document.getElementById('animeGenres');
         const sortSelect = document.getElementById('animeSort');
-        const loadMore = document.getElementById('animeLoadMore');
+        const sentinel = document.getElementById('animeScrollSentinel');
         const status = document.getElementById('animeBrowseStatus');
         const kindTabs = document.querySelectorAll('.anime-kind-tabs .genre-tab');
         const genres = { tv: JSON.parse(genresBox.dataset.tv), movie: JSON.parse(genresBox.dataset.movie) };
-        const state = { kind: 'tv', sort: 'popular', genre: '', page: 1, loading: false, request: 0 };
+        const state = { kind: 'tv', sort: 'popular', genre: '', page: 1, loading: false, hasMore: false, request: 0 };
 
         function renderGenres() {
             const chips = [['', 'All']].concat(genres[state.kind]);
@@ -96,8 +96,9 @@
         async function load(reset) {
             if (reset) { state.page = 1; grid.innerHTML = ''; }
             const requestId = ++state.request;  // a newer filter click wins over a slow older answer
+            let failed = false;
             state.loading = true;
-            loadMore.hidden = true;
+            state.hasMore = false;
             status.textContent = 'Loading…';
             try {
                 const params = new URLSearchParams({ kind: state.kind, sort: state.sort, genre: state.genre, page: state.page });
@@ -107,16 +108,35 @@
                 if (requestId !== state.request) return;
                 grid.insertAdjacentHTML('beforeend', data.items.map(cardHtml).join(''));
                 status.textContent = grid.children.length ? '' : 'No anime found for this filter.';
-                loadMore.hidden = !data.has_more;
+                state.hasMore = Boolean(data.has_more);
             } catch (err) {
                 if (requestId !== state.request) return;
-                status.textContent = "Couldn't load anime. Try again.";
-                loadMore.hidden = false;
-                state.page = Math.max(1, state.page - (reset ? 0 : 1));
+                status.textContent = "Couldn't load anime. Scroll down to try again.";
+                state.hasMore = true;  // scrolling back to the bottom retries this page
+                state.page -= 1;  // the retry (loadNext) adds it back and asks for the same page
+                failed = true;
             } finally {
-                if (requestId === state.request) state.loading = false;
+                if (requestId === state.request) {
+                    state.loading = false;
+                    // A short page can leave the bottom on screen, which fires no new scroll event: keep filling it.
+                    if (!failed && nearBottom()) loadNext();
+                }
             }
         }
+
+        // Loads the next page when the bottom of the grid comes within 600 px of the screen.
+        const MARGIN = 600;
+        function nearBottom() {
+            return sentinel.getBoundingClientRect().top < window.innerHeight + MARGIN;
+        }
+        function loadNext() {
+            if (state.loading || !state.hasMore) return;
+            state.page += 1;
+            load(false);
+        }
+        new IntersectionObserver(entries => {
+            if (entries[entries.length - 1].isIntersecting) loadNext();
+        }, { rootMargin: `0px 0px ${MARGIN}px 0px` }).observe(sentinel);
 
         kindTabs.forEach(tab => tab.addEventListener('click', () => {
             if (tab.dataset.kind === state.kind) return;
@@ -134,11 +154,6 @@
             load(true);
         });
         sortSelect.addEventListener('change', () => { state.sort = sortSelect.value; load(true); });
-        loadMore.addEventListener('click', () => {
-            if (state.loading) return;
-            state.page += 1;
-            load(false);
-        });
 
         renderGenres();
         load(true);

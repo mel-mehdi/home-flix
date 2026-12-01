@@ -506,13 +506,9 @@
     display: none;
 }
 
-.anime-load-more {
-    display: flex;
-    margin: 24px auto 0;
-}
-
-.anime-load-more[hidden] {
-    display: none;
+/* Invisible marker under the grid: reaching it loads the next page (anime.js) */
+.anime-scroll-sentinel {
+    height: 1px;
 }
 
 /* ---------- Small screens ---------- */
