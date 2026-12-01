@@ -1023,6 +1023,21 @@ class DatabaseService:
         
         return query.first() is not None
     
+    def watched_counts_by_tmdb(self) -> Dict[tuple, int]:
+        """Watched marks per title by TMDB ID: {('movie'|'series', tmdb_id): number of marks}.
+
+        A movie has one mark; a series one per watched episode. Used by the anime page,
+        whose cards only know TMDB IDs.
+        """
+        from database import WatchedItems
+
+        rows = self._mine(WatchedItems).with_entities(
+            WatchedItems.media_type, WatchedItems.tmdb_id, func.count(WatchedItems.id)
+        ).filter(WatchedItems.tmdb_id.isnot(None)).group_by(
+            WatchedItems.media_type, WatchedItems.tmdb_id
+        ).all()
+        return {(media_type, int(tmdb_id)): count for media_type, tmdb_id, count in rows}
+
     def get_watched_items(self, media_type: Optional[str] = None, 
                          limit: int = 100) -> List[Dict[str, Any]]:
         """

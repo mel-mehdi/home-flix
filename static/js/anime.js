@@ -167,7 +167,10 @@
     // ---------- Poster hover buttons: Play, My List, Like, More info (same as the home cards) ----------
     const ADD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" fill="currentColor"/></svg>';
     const CHECK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z" fill="currentColor"/></svg>';
+    const WATCH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z" fill="currentColor"/></svg>';
+    const WATCHED_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" fill="currentColor"/></svg>';
     const inMyList = new Set();     // "movie:<tmdb id>" / "series:<tmdb id>"
+    const watched = new Set();      // same keys, marked as watched
     const titleLookups = new Map(); // same key -> promise of /api/anime/title answer
 
     function listKey(box) {
@@ -178,16 +181,64 @@
         if (typeof homeflixApp !== 'undefined') homeflixApp.showNotification(message, type);
     }
 
-    // Show + or a check on every My List button of the page (the same title can be in several rows)
+    // A title's buttons sit in an element with data-kind / data-tmdb-id / data-title:
+    // the poster box (round icon buttons) or the Spotlight's button row (icon + text)
+    const TITLE_BOX = '.anime-poster-box, .anime-slide-buttons';
+
+    function setButton(button, icon, label, text) {
+        button.innerHTML = icon + (button.classList.contains('anime-btn') ? `<span>${text}</span>` : '');
+        button.setAttribute('aria-label', label);
+        button.title = label;
+    }
+
+    // Show the state of every My List and Watched button of the page (a title can be in several rows)
     function markListButtons(root) {
-        (root || document).querySelectorAll('.anime-poster-box').forEach(box => {
-            const button = box.querySelector('[data-action="list"]');
-            if (!button) return;
-            const added = inMyList.has(listKey(box));
-            button.innerHTML = added ? CHECK_ICON : ADD_ICON;
-            button.setAttribute('aria-label', added ? 'Remove from My List' : 'Add to My List');
-            button.title = button.getAttribute('aria-label');
+        (root || document).querySelectorAll(TITLE_BOX).forEach(box => {
+            const key = listKey(box);
+            const list = box.querySelector('[data-action="list"]');
+            if (list) {
+                const added = inMyList.has(key);
+                setButton(list, added ? CHECK_ICON : ADD_ICON, added ? 'Remove from My List' : 'Add to My List', 'My List');
+            }
+            const seen = box.querySelector('[data-action="watched"]');
+            if (seen) {
+                const isWatched = watched.has(key);
+                setButton(seen, isWatched ? WATCHED_ICON : WATCH_ICON,
+                    isWatched ? 'Mark as unwatched' : 'Mark as watched', isWatched ? 'Watched' : 'Mark Watched');
+                seen.classList.toggle('is-watched', isWatched);
+            }
         });
+    }
+
+    async function loadWatched() {
+        try {
+            const data = await (await fetch('/api/anime/watched')).json();
+            (data.watched || []).forEach(key => watched.add(key));
+            markListButtons();
+        } catch (err) { /* buttons keep their unwatched look */ }
+    }
+
+    async function toggleWatched(box, button) {
+        const key = listKey(box);
+        const title = box.dataset.title;
+        const mark = !watched.has(key);
+        button.disabled = true;
+        try {
+            const response = await fetch(`/api/anime/watched/${box.dataset.kind}/${box.dataset.tmdbId}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ watched: mark, title }),
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.error || `HTTP ${response.status}`);
+            if (mark) watched.add(key); else watched.delete(key);
+            markListButtons();
+            notify(mark ? `Marked "${title}" as watched` : `Marked "${title}" as unwatched`, mark ? 'success' : 'info');
+        } catch (err) {
+            notify(`Couldn't update "${title}". Try again.`, 'error');
+        } finally {
+            button.disabled = false;
+        }
     }
 
     async function loadMyList() {
@@ -238,9 +289,9 @@
 
     function initActions() {
         document.addEventListener('click', event => {
-            const button = event.target.closest('.anime-action');
+            const button = event.target.closest('[data-action]');
             if (!button) return;
-            const box = button.closest('.anime-poster-box');
+            const box = button.closest(TITLE_BOX);
             if (!box) return;
             event.preventDefault();
             switch (button.dataset.action) {
@@ -253,6 +304,9 @@
                 case 'list':
                     toggleMyList(box, button);
                     break;
+                case 'watched':
+                    toggleWatched(box, button);
+                    break;
                 case 'like': {
                     // Like on the home cards is only on this screen too: nothing is saved
                     const liked = button.getAttribute('aria-pressed') !== 'true';
@@ -263,7 +317,9 @@
                 }
             }
         });
+        markListButtons();  // icons before the lists arrive
         loadMyList();
+        loadWatched();
     }
 
     document.addEventListener('DOMContentLoaded', () => {

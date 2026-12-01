@@ -24,6 +24,9 @@
         <button type="button" class="anime-action" data-action="list" aria-label="Add to My List" title="Add to My List">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" fill="currentColor"/></svg>
         </button>
+        <button type="button" class="anime-action" data-action="watched" aria-label="Mark as watched" title="Mark as watched">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z" fill="currentColor"/></svg>
+        </button>
         <button type="button" class="anime-action" data-action="like" aria-label="Like" aria-pressed="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z" fill="currentColor"/></svg>
         </button>
@@ -107,12 +110,14 @@
                         {% if card.year %}<span>{{ card.year }}</span>{% endif %}
                     </div>
                     <p class="anime-slide-overview">{{ card.overview }}</p>
-                    <div class="anime-slide-buttons">
-                        {% set open_url = '/anime/open/tv/' ~ card.tmdb_id %}
+                    {% set open_url = '/anime/open/tv/' ~ card.tmdb_id %}
+                    <div class="anime-slide-buttons" data-kind="tv" data-tmdb-id="{{ card.tmdb_id }}" data-title="{{ card.title }}">
                         <a class="anime-btn anime-btn-primary" href="{{ open_url }}?play=1{% if card.episode %}&s={{ card.episode.season }}&e={{ card.episode.number }}{% endif %}">
                             <svg width="20" height="20" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
                             {% if card.episode %}Watch EP {{ card.episode.number }}{% else %}Play{% endif %}
                         </a>
+                        <button type="button" class="anime-btn anime-btn-secondary" data-action="list">My List</button>
+                        <button type="button" class="anime-btn anime-btn-secondary" data-action="watched">Mark Watched</button>
                         <a class="anime-btn anime-btn-secondary" href="{{ open_url }}">More Info</a>
                     </div>
                 </div>

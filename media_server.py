@@ -1069,6 +1069,71 @@ def api_anime_title(kind, tmdb_id):
     return jsonify({'success': True, 'imdb_id': imdb_id})
 
 
+def _tmdb_seasons(tmdb_id: int) -> List[Dict[str, int]]:
+    """Seasons of a TMDB show as mark_series_as_watched wants them (specials left out)"""
+    details = get_cached_tmdb_data(f"{api_config.TMDB_BASE_URL}/tv/{tmdb_id}", "")
+    return [{'season_number': season['season_number'], 'episode_count': season.get('episode_count') or 0}
+            for season in details.get('seasons') or [] if (season.get('season_number') or 0) > 0]
+
+
+@app.route('/api/anime/watched')
+def api_anime_watched_list():
+    """Anime marked as watched, as "movie:<tmdb id>" / "series:<tmdb id>": a movie with its
+    mark, a series once every episode is marked (as the series page counts it)"""
+    try:
+        with _user_db() as db_service:
+            counts = db_service.watched_counts_by_tmdb()
+        watched = []
+        for (media_type, tmdb_id), count in counts.items():
+            if media_type == 'movie':
+                watched.append(f'movie:{tmdb_id}')
+                continue
+            try:
+                total = sum(season['episode_count'] for season in _tmdb_seasons(tmdb_id))
+            except Exception:
+                continue
+            if total and count >= total:
+                watched.append(f'series:{tmdb_id}')
+        return jsonify({'success': True, 'watched': watched})
+    except Exception as e:
+        logger.error(f"Error listing watched anime: {e}")
+        return jsonify({'success': False, 'watched': []}), 500
+
+
+@app.route('/api/anime/watched/<kind>/<int:tmdb_id>', methods=['POST'])
+def api_anime_mark_watched(kind, tmdb_id):
+    """Mark an anime card's title watched or not: {"watched": true|false, "title": "..."}.
+    A series is marked episode by episode, like "Mark Series Watched" on its page."""
+    if kind not in ('tv', 'movie'):
+        return jsonify({'success': False, 'error': "kind must be 'tv' or 'movie'"}), 400
+    data = request.get_json(silent=True) or {}
+    watched = bool(data.get('watched'))
+    title = data.get('title') or 'Unknown'
+    imdb_id = get_imdb_id(tmdb_id, kind)
+    if not imdb_id:
+        return jsonify({'success': False, 'error': 'No IMDb ID on TMDB yet'}), 404
+    try:
+        with _user_db() as db_service:
+            if kind == 'movie':
+                if watched:
+                    success = db_service.mark_as_watched(media_type='movie', media_id=imdb_id,
+                                                         tmdb_id=tmdb_id, title=title)
+                else:
+                    success = db_service.unmark_as_watched(media_type='movie', media_id=imdb_id)
+            elif watched:
+                seasons = _tmdb_seasons(tmdb_id)
+                if not seasons:
+                    return jsonify({'success': False, 'error': 'TMDB lists no episodes for this show'}), 404
+                success = db_service.mark_series_as_watched(media_id=imdb_id, tmdb_id=tmdb_id,
+                                                            series_title=title, seasons_data=seasons)
+            else:
+                success = db_service.unmark_series_as_watched(media_id=imdb_id)
+        return jsonify({'success': bool(success), 'watched': watched})
+    except Exception as e:
+        logger.error(f"Error marking anime {kind}/{tmdb_id} watched: {e}")
+        return jsonify({'success': False, 'error': 'Could not update'}), 500
+
+
 @app.route('/load_more_movies/<int:page>')
 def load_more_movies(page):
     """Load more movies for AJAX"""

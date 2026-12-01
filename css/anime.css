@@ -95,8 +95,22 @@
 
 .anime-slide-buttons {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;  /* one line, as on the series page; phones wrap (below) */
+    width: max-content;
+    max-width: calc(100vw - 32px);
     gap: 12px;
+}
+
+.anime-slide-buttons > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+    .anime-slide-buttons {
+        flex-wrap: wrap;
+        width: auto;
+    }
 }
 
 .anime-btn {
@@ -443,6 +457,19 @@
 .anime-action svg {
     width: 18px;
     height: 18px;
+}
+
+/* Watched: green, like "Unmark Series Watched" on the series page */
+.anime-page .anime-action.is-watched,
+.anime-btn.is-watched {
+    border-color: rgba(70, 211, 105, 0.8);
+    background-color: rgba(70, 211, 105, 0.3);
+}
+
+.anime-btn svg {
+    width: 20px;
+    height: 20px;
+    flex: none;
 }
 
 .anime-card-title {
