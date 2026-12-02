@@ -385,7 +385,7 @@ function initializeHeroBanner() {
         }
         
         lastScrollTop = scrollTop <= 0 ? 0 : scrollTop;
-    });
+    }, { passive: true });
 }
 
 // Initialize hero banner navigation arrows

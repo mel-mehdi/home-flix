@@ -41,7 +41,7 @@ window.addEventListener('scroll', function() {
         }
         lastScrollTop = scrollTop;
     }
-});
+}, { passive: true });
 
 let currentFilter = 'all'; // Track current filter state
 let currentGenreFilter = 'all'; // Track current genre filter

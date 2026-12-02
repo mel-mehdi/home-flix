@@ -11,7 +11,6 @@
     <link rel="stylesheet" href="/css/details-extras.css?v={{ asset_version }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
         .series-details-page {
             background: #141414;
@@ -493,9 +492,9 @@
     {{ extras.trailer_modal() }}
 
     <!-- Shared navigation and My List functionality -->
-    <script src="/static/js/netflix.js"></script>
-    <script src="/static/js/ui-components.js"></script>
-    <script src="/static/js/my-list.js"></script>
+    <script src="/static/js/netflix.js?v={{ asset_version }}"></script>
+    <script src="/static/js/ui-components.js?v={{ asset_version }}"></script>
+    <script src="/static/js/my-list.js?v={{ asset_version }}"></script>
     <script>
         // Mark individual season as watched/unwatched
         async function toggleSeasonWatched(imdbId, tmdbId, seriesTitle, seasonNumber, episodeCount, button) {

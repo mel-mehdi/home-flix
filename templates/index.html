@@ -14,7 +14,6 @@
     <link rel="stylesheet" href="/css/watch-mark.css?v={{ asset_version }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
     <!-- HomeFlix theme: loaded last so it applies on top of the page's own styles -->
     <link rel="stylesheet" href="/css/theme.css?v={{ asset_version }}">
@@ -484,17 +483,17 @@
 
     <!-- Myflix JavaScript Modules -->
     <!-- Load netflix.js first as it defines homeflixApp used by other modules -->
-    <script src="/static/js/netflix.js"></script>
-    <script src="/static/js/hero-banner.js"></script>
-    <script src="/static/js/ui-components.js"></script>
-    <script src="/static/js/title-cards.js"></script>
-    <script src="/static/js/title-info.js"></script>
-    <script src="/static/js/content-loader.js"></script>
-    <script src="/static/js/my-list.js"></script>
-    <script src="/static/js/watch-mark.js"></script>
+    <script src="/static/js/netflix.js?v={{ asset_version }}"></script>
+    <script src="/static/js/hero-banner.js?v={{ asset_version }}"></script>
+    <script src="/static/js/ui-components.js?v={{ asset_version }}"></script>
+    <script src="/static/js/title-cards.js?v={{ asset_version }}"></script>
+    <script src="/static/js/title-info.js?v={{ asset_version }}"></script>
+    <script src="/static/js/content-loader.js?v={{ asset_version }}"></script>
+    <script src="/static/js/my-list.js?v={{ asset_version }}"></script>
+    <script src="/static/js/watch-mark.js?v={{ asset_version }}"></script>
     <script src="/static/js/watched-buttons.js?v={{ asset_version }}"></script>
-    <script src="/static/js/navigation.js"></script>
-    <script src="/static/js/init.js"></script>
+    <script src="/static/js/navigation.js?v={{ asset_version }}"></script>
+    <script src="/static/js/init.js?v={{ asset_version }}"></script>
     
     <!-- Initialize page data AFTER all JS modules are loaded -->
     <script>

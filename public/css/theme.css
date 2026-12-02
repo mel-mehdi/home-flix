@@ -1333,3 +1333,65 @@ body {
         height: 26px;
     }
 }
+
+/* ---------- Phones and tablets (iPhone, iPad, Android) ----------
+   Safari on iPhone gives every element with backdrop-filter, will-change or a 3D
+   transform its own GPU layer. With a hundred poster cards that runs out of memory:
+   scrolling stutters and Safari may reload the tab. Touch screens also have no real
+   hover, so a tap left cards stuck zoomed in. Blur stays only on the navbar and menus. */
+@media (hover: none) and (pointer: coarse) {
+    .title-card,
+    .title-card.loaded {
+        will-change: auto;
+        transform: none;
+        backface-visibility: visible;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+        transition: transform 0.15s ease-out;
+    }
+
+    .title-card:hover,
+    .title-card.loaded:hover {
+        transform: none;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    }
+
+    .title-card:active,
+    .title-card.loaded:active {
+        transform: scale(0.97);
+    }
+
+    .title-card:hover .title-card-image img {
+        transform: none;
+    }
+
+    /* The loading shimmer kept repainting behind every poster, even after it loaded */
+    .title-card-image {
+        animation: none;
+    }
+
+    .title-card,
+    .title-card *,
+    .card-badge,
+    .anime-badge,
+    .watch-mark-btn,
+    .watch-mark-btn-small,
+    .remove-from-continue-watching,
+    .hero-nav-arrow,
+    .hero-expanded-info,
+    .btn-secondary,
+    .back-button {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+
+    .card-badge,
+    .anime-badge,
+    .watch-mark-btn,
+    .watch-mark-btn-small,
+    .remove-from-continue-watching,
+    .hero-nav-arrow,
+    .btn-secondary,
+    .back-button {
+        background-color: rgba(20, 20, 20, 0.85);
+    }
+}

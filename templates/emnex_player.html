@@ -412,10 +412,18 @@
 
         // ---- Fullscreen: HomeFlix's player when embedded, so its top bar stays ------------
         function fullscreenDocument() { return host ? host.document : document; }
+        // iPhone Safari can't put a page in fullscreen, only a <video> (its own player)
+        const pageFullscreen = Boolean(document.documentElement.requestFullscreen ||
+                                       document.documentElement.webkitRequestFullscreen);
         function toggleFullscreen() {
+            if (!pageFullscreen && video.webkitEnterFullscreen) { video.webkitEnterFullscreen(); return; }
             if (host && typeof host.toggleFullscreen === 'function') { host.toggleFullscreen(); return; }
-            if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-            else document.documentElement.requestFullscreen().catch(() => {});
+            const doc = document, el = doc.documentElement;
+            if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+                (doc.exitFullscreen || doc.webkitExitFullscreen).call(doc);
+            } else {
+                Promise.resolve((el.requestFullscreen || el.webkitRequestFullscreen).call(el)).catch(() => {});
+            }
         }
         function updateFullscreenButton() {
             const on = Boolean(fullscreenDocument().fullscreenElement);
@@ -959,7 +967,14 @@
         video.addEventListener('waiting', () => { spinner.hidden = false; });
         ['playing', 'canplay', 'pause'].forEach(e => video.addEventListener(e, () => { spinner.hidden = true; }));
 
-        if (Hls.isSupported()) {
+        // iPhone and iPad: Safari's own HLS player is smoother and lighter on battery than
+        // hls.js, and keeps AirPlay and native fullscreen. iPadOS reports itself as a Mac.
+        const isIOS = /iP(hone|od|ad)/.test(navigator.userAgent) ||
+            (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        const nativeHls = isIOS && video.canPlayType('application/vnd.apple.mpegurl');
+        if (nativeHls) {
+            video.src = hlsUrl;  // Safari picks the quality itself
+        } else if (Hls.isSupported()) {
             hls = new Hls();
             hls.on(Hls.Events.MANIFEST_PARSED, () => { applyQuality(); refreshMenu(); });
             hls.on(Hls.Events.LEVEL_SWITCHED, () => refreshMenu());

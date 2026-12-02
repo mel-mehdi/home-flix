@@ -88,8 +88,8 @@ class ServerConfig:
     SECRET_KEY: str = os.getenv('FLASK_SECRET_KEY', '')
     
     # Static folder paths
-    CSS_FOLDER: str = 'css'
-    STATIC_FOLDER: str = 'static'
+    CSS_FOLDER: str = 'public/css'
+    STATIC_FOLDER: str = 'public/static'
     TEMPLATE_FOLDER: str = 'templates'
 
 

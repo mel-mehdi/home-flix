@@ -10,7 +10,6 @@
     <link rel="stylesheet" href="/css/watch-mark.css?v={{ asset_version }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
         .season-page {
             background: #141414;
@@ -426,10 +425,10 @@
     </div>
 
     <!-- Shared navigation and My List functionality -->
-    <script src="/static/js/netflix.js"></script>
-    <script src="/static/js/ui-components.js"></script>
-    <script src="/static/js/my-list.js"></script>
-    <script src="/static/js/watch-mark.js"></script>
+    <script src="/static/js/netflix.js?v={{ asset_version }}"></script>
+    <script src="/static/js/ui-components.js?v={{ asset_version }}"></script>
+    <script src="/static/js/my-list.js?v={{ asset_version }}"></script>
+    <script src="/static/js/watch-mark.js?v={{ asset_version }}"></script>
     <script>
         // Navbar scroll effect
         window.addEventListener('scroll', function() {

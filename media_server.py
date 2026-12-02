@@ -34,7 +34,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-app = Flask(__name__)
+# Stylesheets and scripts live in public/: on Vercel its CDN serves that folder directly,
+# so they never start the Python function. Locally Flask serves the same files.
+app = Flask(__name__, static_folder=server_config.STATIC_FOLDER, static_url_path='/static')
 # Disable Flask's default request logging
 log = logging.getLogger('werkzeug')
 log.setLevel(logging.ERROR)
@@ -45,6 +47,8 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE='Lax',
     PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+    # Scripts carry ?v= (inject_asset_version), so browsers may keep them for a day
+    SEND_FILE_MAX_AGE_DEFAULT=86400,
 )
 
 # The sign-in and sign-up pages need their stylesheets before anyone is signed in
@@ -197,17 +201,22 @@ def logout():
 
 @app.context_processor
 def inject_asset_version():
-    """Cache-busting value for stylesheet links (?v={{ asset_version }}).
+    """Cache-busting value for stylesheet and script links (?v={{ asset_version }}).
 
-    /css/ responses are cached by browsers for an hour (serve_css). The newest
-    stylesheet's modification time changes on every CSS edit, so browsers fetch
-    the new file right away.
+    Browsers keep /css/ and /static/ files for a day (vercel.json, serve_css), so the
+    value must change whenever a file does: on Vercel each deployment has its own id;
+    locally the newest file's modification time changes on every edit.
     """
-    css_dir = os.path.join(app.root_path, server_config.CSS_FOLDER)
-    try:
-        version = max(int(os.path.getmtime(os.path.join(css_dir, name))) for name in os.listdir(css_dir))
-    except (OSError, ValueError):
-        version = 0
+    deployment = os.getenv('VERCEL_DEPLOYMENT_ID') or os.getenv('VERCEL_GIT_COMMIT_SHA')
+    if deployment:
+        return {'asset_version': deployment[-12:]}
+    version = 0
+    for folder in (server_config.CSS_FOLDER, os.path.join(server_config.STATIC_FOLDER, 'js')):
+        path = os.path.join(app.root_path, folder)
+        try:
+            version = max([version] + [int(os.path.getmtime(os.path.join(path, name))) for name in os.listdir(path)])
+        except OSError:
+            pass
     return {'asset_version': version}
 
 def _check_tmdb_token():
@@ -339,35 +348,25 @@ def _populate_image_cache(items: List[Dict[str, Any]], media_type: str):
     if not items:
         return
 
-    with _user_db() as db_service:
-        for item in items:
-            tmdb_id = item.get('tmdb_id')
-            if not tmdb_id:
-                continue
+    # The paths come from the image URLs the items already carry. Looking each title up
+    # again cost one database round trip per card (about 80 on the home page), which on
+    # Vercel with a remote Postgres made every page take seconds.
+    images = (('posters', 'poster_url', api_config.TMDB_IMAGE_BASE_URL),
+              ('backdrops', 'backdrop_url', api_config.TMDB_BACKDROP_BASE_URL))
+    for item in items:
+        tmdb_id = item.get('tmdb_id')
+        if not tmdb_id:
+            continue
 
-            # For mixed types (My List), determine type from item
-            current_type = media_type
-            if media_type == 'mixed':
-                current_type = 'movie' if item.get('type') == 'movie' else 'tv'
+        # For mixed types (My List), determine type from item
+        current_type = media_type
+        if media_type == 'mixed':
+            current_type = 'movie' if item.get('type') == 'movie' else 'tv'
 
-            # Get the database object to access poster_path and backdrop_path
-            try:
-                if current_type == 'movie':
-                    db_item = db_service.get_movie_by_tmdb_id(tmdb_id)
-                else:
-                    db_item = db_service.get_tvshow_by_tmdb_id(tmdb_id)
-
-                if not db_item:
-                    continue
-
-                # Populate caches
-                if getattr(db_item, 'poster_path', None):
-                    cache_manager.set('posters', f"{current_type}_{tmdb_id}", db_item.poster_path)
-
-                if getattr(db_item, 'backdrop_path', None):
-                    cache_manager.set('backdrops', f"{current_type}_{tmdb_id}", db_item.backdrop_path)
-            except Exception as e:
-                logger.error(f"Error populating cache for {current_type} {tmdb_id}: {e}")
+        for cache_name, field, base_url in images:
+            url = item.get(field) or ''
+            if url.startswith(base_url):
+                cache_manager.set(cache_name, f"{current_type}_{tmdb_id}", url[len(base_url):])
 
 
 @lru_cache(maxsize=1)
@@ -1526,7 +1525,7 @@ def serve_css(filename):
     try:
         response = send_from_directory(server_config.CSS_FOLDER, filename)
         # Add caching headers for better performance
-        response.headers['Cache-Control'] = 'public, max-age=3600'
+        response.headers['Cache-Control'] = 'public, max-age=86400'
         return response
     except Exception as e:
         logger.error(f"Error serving CSS {filename}: {e}")
