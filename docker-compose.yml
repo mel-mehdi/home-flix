@@ -8,8 +8,7 @@ services:
     volumes:
       - ./homeflix.db:/app/homeflix.db
       - ./templates:/app/templates
-      - ./static:/app/static
-      - ./css:/app/css
+      - ./public:/app/public
     env_file:
       - path: .env
         required: false

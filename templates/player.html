@@ -363,6 +363,7 @@
 
         // ---- Progress -----------------------------------------------------------
         function saveProgress() {
+            if (!imdbId) return;
             // Never save before we know where playback starts: a fresh page at 0:05
             // would overwrite the saved position and drop the title from Continue Watching
             if (!progressReady) return;
@@ -416,6 +417,7 @@
         }
 
         function loadSavedProgress() {
+            if (!imdbId) return;
             // A Continue Watching card already told us where to start
             if (resumeFromUrl > 0) return;
 
@@ -531,6 +533,7 @@
         }
 
         window.markAsWatched = function() {
+            if (!imdbId) return;
             const data = {
                 type: videoType === 'episode' ? 'series' : videoType,
                 id: imdbId,
@@ -552,6 +555,7 @@
         };
 
         async function checkWatchedStatus() {
+            if (!imdbId) return;
             try {
                 let url = `/api/watched_status/${videoType === 'episode' ? 'series' : videoType}/${imdbId}`;
                 if (videoType === 'episode' && season !== null && episode !== null) {

@@ -12,7 +12,7 @@ New-Item -ItemType Directory $stage | Out-Null
 
 # robocopy exit codes below 8 mean success
 robocopy $root $stage /E /NFL /NDL /NJH /NJS /NP `
-    /XD .git .venv __pycache__ .claude `
+    /XD .git .venv __pycache__ .claude logs `
     /XF .env homeflix.db 'homeflix.db.bak-*' tunnel.log tunnel-url.txt homeflix-bundle.tgz '*.pyc' | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Copying the project failed (robocopy code $LASTEXITCODE)" }
 

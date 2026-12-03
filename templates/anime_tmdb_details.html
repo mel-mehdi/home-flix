@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ anime.title }} - HOME FLIX</title>
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/css/index.css?v={{ asset_version }}">
+    <link rel="stylesheet" href="/css/theme.css?v={{ asset_version }}">
+    <style>
+        .anime-info { display: flex; gap: 32px; padding: 0 4%; margin-top: 110px; align-items: flex-start; }
+        .anime-info-poster { width: 220px; flex-shrink: 0; border-radius: 8px; }
+        .anime-info h1 { margin: 0 0 12px; font-size: 2.2em; }
+        .anime-info-overview { max-width: 760px; line-height: 1.6; }
+        .anime-info-meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
+        .anime-info-meta span { background: rgba(255, 255, 255, 0.1); padding: 4px 10px; border-radius: 4px; }
+        .anime-season { padding: 0 4%; margin: 32px 0; }
+        .anime-episodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+        .anime-episodes a { display: block; text-align: center; padding: 10px 0; border-radius: 4px;
+                            background: rgba(255, 255, 255, 0.08); color: #fff; text-decoration: none; }
+        .anime-episodes a:hover { background: rgba(255, 255, 255, 0.2); }
+        @media (max-width: 640px) {
+            .anime-info { flex-direction: column; gap: 16px; padding: 0 16px; }
+            .anime-info-poster { width: 160px; }
+            .anime-season { padding: 0 16px; }
+        }
+    </style>
+</head>
+<body>
+    {% with active=none %}{% include '_subpage_nav.html' %}{% endwith %}
+
+    <div class="anime-info">
+        {% if anime.poster %}<img class="anime-info-poster" src="{{ anime.poster }}" alt="">{% endif %}
+        <div>
+            <h1>{{ anime.title }}</h1>
+            <div class="anime-info-meta">
+                {% if anime.year %}<span>{{ anime.year }}</span>{% endif %}
+                {% if anime.score %}<span>★ {{ '%.1f' % anime.score }}</span>{% endif %}
+                {% if runtime %}<span>{{ runtime }} min</span>{% endif %}
+                {% for genre in anime.genres %}<span>{{ genre }}</span>{% endfor %}
+            </div>
+            {% if anime.overview %}<p class="anime-info-overview">{{ anime.overview }}</p>{% endif %}
+            <a href="/anime/open/{{ kind }}/{{ tmdb_id }}?play=1" class="btn btn-primary" style="text-decoration: none;">Play</a>
+        </div>
+    </div>
+
+    {% for season in seasons %}
+    <section class="anime-season">
+        <h2>{{ season.name }}</h2>
+        <div class="anime-episodes">
+            {% for number in range(1, (season.episode_count or 0) + 1) %}
+            <a href="/anime/open/tv/{{ tmdb_id }}?play=1&amp;s={{ season.season_number }}&amp;e={{ number }}">EP {{ number }}</a>
+            {% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+</body>
+</html>

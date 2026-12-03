@@ -1045,8 +1045,52 @@ def anime_open(kind, tmdb_id):
         abort(404)
     imdb_id = get_imdb_id(tmdb_id, kind)
     if not imdb_id:
-        return ("This title has no IMDb ID on TMDB yet, so HOME FLIX can't open it. "
-                "New shows usually get one within a few days."), 404
+        details = _tmdb_details(tmdb_id, kind)
+        if not details or not _is_anime(details):
+            abort(404)
+
+        title = details.get('name' if kind == 'tv' else 'title') or 'Unknown Anime'
+        play = request.args.get('play') == '1'
+        if play:
+            if kind == 'movie':
+                embed_sources = get_embed_sources('movie', tmdb_id)
+                embed_sources = add_emnex_source(embed_sources, tmdb_id, 'movie')
+                return render_template(
+                    'player.html', embed_url=embed_sources[0] if embed_sources else '',
+                    embed_sources=embed_sources, title=title, type='movie',
+                    imdb_id=None, tmdb_id=tmdb_id,
+                )
+
+            season = max(1, request.args.get('s', 1, type=int) or 1)
+            episode = max(1, request.args.get('e', 1, type=int) or 1)
+            embed_sources = get_embed_sources('episode', tmdb_id, season, episode)
+            embed_sources = add_emnex_source(embed_sources, tmdb_id, 'tv', season, episode)
+            return render_template(
+                'player.html', embed_url=embed_sources[0] if embed_sources else '',
+                embed_sources=embed_sources, title=title, series_title=title,
+                type='episode', imdb_id=None, tmdb_id=tmdb_id,
+                season=season, episode=episode,
+            )
+
+        release_date = details.get('first_air_date' if kind == 'tv' else 'release_date') or ''
+        seasons = [
+            season for season in details.get('seasons') or []
+            if (season.get('season_number') or 0) > 0
+        ] if kind == 'tv' else []
+        return render_template(
+            'anime_tmdb_details.html',
+            anime={
+                'title': title,
+                'overview': details.get('overview') or '',
+                'poster': (f"{api_config.TMDB_IMAGE_BASE_URL}{details['poster_path']}"
+                           if details.get('poster_path') else None),
+                'year': release_date[:4],
+                'score': details.get('vote_average'),
+                'genres': [genre.get('name') for genre in details.get('genres') or []],
+            },
+            kind=kind, tmdb_id=tmdb_id, seasons=seasons,
+            runtime=details.get('runtime') if kind == 'movie' else None,
+        )
     play = request.args.get('play') == '1'
     if kind == 'movie':
         return redirect(f'/watch/movie/{imdb_id}' if play else f'/movie/{imdb_id}')

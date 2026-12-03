@@ -73,5 +73,44 @@ class AnimeDetailsRouteTests(_SignedInTestCase):
         self.assertEqual(self._open(_anilist_item(20, 'X', adult=True), []).status_code, 404)
 
 
+class AnimeOpenRouteTests(_SignedInTestCase):
+    def setUp(self):
+        super().setUp()
+        self.details = {
+            'name': 'Test Anime', 'original_language': 'ja',
+            'genres': [{'id': 16, 'name': 'Animation'}],
+            'first_air_date': '2025-01-01', 'overview': 'A test show.',
+            'seasons': [{'season_number': 2, 'episode_count': 12, 'name': 'Season 2'}],
+        }
+
+    def test_title_without_imdb_id_opens_tmdb_details_and_episodes(self):
+        with patch.object(media_server, 'get_imdb_id', return_value=None), \
+                patch.object(media_server, '_tmdb_details', return_value=self.details):
+            response = self.client.get('/anime/open/tv/334779')
+
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn('Test Anime', page)
+        self.assertIn('/anime/open/tv/334779?play=1&amp;s=2&amp;e=1', page)
+
+    def test_title_without_imdb_id_plays_by_tmdb_id(self):
+        with patch.object(media_server, 'get_imdb_id', return_value=None), \
+                patch.object(media_server, '_tmdb_details', return_value=self.details), \
+                patch.object(media_server, 'get_embed_sources', return_value=['/source']) as sources, \
+                patch.object(media_server, 'add_emnex_source', side_effect=lambda urls, *args: urls):
+            response = self.client.get('/anime/open/tv/334779?play=1&s=2&e=3')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('Test Anime', response.get_data(as_text=True))
+        sources.assert_called_once_with('episode', 334779, 2, 3)
+
+    def test_title_with_imdb_id_keeps_existing_redirect(self):
+        with patch.object(media_server, 'get_imdb_id', return_value='tt1234567'):
+            response = self.client.get('/anime/open/tv/334779')
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers['Location'], '/series/tt1234567')
+
+
 if __name__ == '__main__':
     unittest.main()
