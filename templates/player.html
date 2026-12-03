@@ -56,10 +56,14 @@
                  providers accepts play/pause/seek commands from this page. -->
             <div class="player-controls" id="topControls">
                 <div class="top-bar">
-                    {% if type == 'episode' and season is defined %}
+                    {% if type == 'episode' and season is defined and imdb_id %}
                     {% set back_href = '/series/' ~ imdb_id ~ '/season/' ~ season %}
-                    {% elif type == 'movie' %}
+                    {% elif type == 'episode' and season is defined and tmdb_id %}
+                    {% set back_href = '/anime/open/tv/' ~ tmdb_id %}
+                    {% elif type == 'movie' and imdb_id %}
                     {% set back_href = '/movie/' ~ imdb_id %}
+                    {% elif type == 'movie' and tmdb_id %}
+                    {% set back_href = '/anime/open/movie/' ~ tmdb_id %}
                     {% else %}
                     {% set back_href = 'javascript:history.back()' %}
                     {% endif %}

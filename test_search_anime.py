@@ -101,7 +101,10 @@ class AnimeOpenRouteTests(_SignedInTestCase):
             response = self.client.get('/anime/open/tv/334779?play=1&s=2&e=3')
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn('Test Anime', response.get_data(as_text=True))
+        page = response.get_data(as_text=True)
+        self.assertIn('Test Anime', page)
+        self.assertIn('href="/anime/open/tv/334779"', page)
+        self.assertNotIn('/series/None', page)
         sources.assert_called_once_with('episode', 334779, 2, 3)
 
     def test_title_with_imdb_id_keeps_existing_redirect(self):
