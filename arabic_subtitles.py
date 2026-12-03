@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 TIMEOUT = 10          # seconds per request
 MISS_TTL = 12 * 3600  # don't ask a source again for an episode it didn't have
+MISS_CACHE_VERSION = 'v2'
 USER_AGENT = 'HomeFlix v1.0'
 
 SUBDL_SEARCH = 'https://api.subdl.com/api/v1/subtitles'
@@ -176,11 +177,11 @@ def track_vtt(track_id: int) -> Optional[str]:
 
 
 def _missed(source: str, key: str) -> bool:
-    return cache_manager.get('arabic_subtitle_miss', f'{source}:{key}', MISS_TTL) is not None
+    return cache_manager.get('arabic_subtitle_miss', f'{MISS_CACHE_VERSION}:{source}:{key}', MISS_TTL) is not None
 
 
 def _remember_miss(source: str, key: str) -> None:
-    cache_manager.set('arabic_subtitle_miss', f'{source}:{key}', True)
+    cache_manager.set('arabic_subtitle_miss', f'{MISS_CACHE_VERSION}:{source}:{key}', True)
 
 
 # ---- 1. SubDL -------------------------------------------------------------------------------
@@ -191,10 +192,14 @@ def from_subdl(ep: Episode, language: str = 'AR') -> Optional[str]:
               'languages': language, 'subs_per_page': 30, 'unpack': 1, 'client': 'custom_integration'}
     if ep.kind == 'tv':
         params.update(season_number=ep.season, episode_number=ep.episode)
-    data = requests.get(SUBDL_SEARCH, params=params, headers={'Accept': 'application/json'},
-                        timeout=TIMEOUT).json()
+    response = requests.get(SUBDL_SEARCH, params=params, headers={'Accept': 'application/json'},
+                            timeout=TIMEOUT)
+    response.raise_for_status()
+    data = response.json()
     if not data.get('status'):
-        logger.info('SubDL: %s', data.get('error') or 'no result')
+        if data.get('error'):
+            raise RuntimeError('SubDL subtitle search failed')
+        logger.info('SubDL: no result')
         return None
 
     # SubDL widens the search when nothing matches exactly, so check the episode again.
@@ -219,6 +224,9 @@ def from_subdl(ep: Episode, language: str = 'AR') -> Optional[str]:
         # (300 a day per IP), and the key never travels in a download URL.
         path = urlsplit(path).path
         response = requests.get(SUBDL_DOWNLOAD + path, headers={'User-Agent': USER_AGENT}, timeout=TIMEOUT)
+        if response.status_code == 404:
+            continue
+        response.raise_for_status()
         if response.ok:
             vtt = _subtitle_from_download(response.content, ep.episode)
             if vtt:
@@ -266,7 +274,7 @@ def _opensubtitles_token() -> Optional[str]:
                                    'password': api_config.OPENSUBTITLES_PASSWORD}, timeout=TIMEOUT)
     if not response.ok:
         logger.warning('OpenSubtitles login failed: HTTP %s', response.status_code)
-        return None
+        response.raise_for_status()
     token = response.json().get('token')
     if token:
         cache_manager.set('opensubtitles', 'token', token)
@@ -281,8 +289,12 @@ def from_opensubtitles(ep: Episode) -> Optional[str]:
     else:
         params += [('tmdb_id', ep.tmdb_id)]
     params.sort()
-    data = requests.get(f'{OPENSUBTITLES_API}/subtitles', params=params,
-                        headers=_opensubtitles_headers(), timeout=TIMEOUT).json()
+    response = requests.get(f'{OPENSUBTITLES_API}/subtitles', params=params,
+                            headers=_opensubtitles_headers(), timeout=TIMEOUT)
+    response.raise_for_status()
+    data = response.json()
+    if data.get('errors'):
+        raise RuntimeError('OpenSubtitles search failed')
 
     for item in data.get('data') or []:
         attrs = item.get('attributes') or {}
@@ -299,10 +311,12 @@ def from_opensubtitles(ep: Episode) -> Optional[str]:
         if response.status_code in (401, 403, 406, 429):
             # No login, or the daily download allowance is used up: stop asking today
             logger.warning('OpenSubtitles download refused: HTTP %s', response.status_code)
-            return None
+        response.raise_for_status()
         link = response.json().get('link') if response.ok else None
         if link:
-            vtt = _subtitle_from_download(requests.get(link, timeout=TIMEOUT).content, ep.episode)
+            download = requests.get(link, timeout=TIMEOUT)
+            download.raise_for_status()
+            vtt = _subtitle_from_download(download.content, ep.episode)
             if vtt:
                 return vtt
     return None
@@ -421,7 +435,7 @@ def _fetch_version(source: str, ep: Episode, english_vtt_url: Optional[str]) -> 
     started = time.monotonic()
     try:
         vtt = fetch(ep)
-    except (requests.RequestException, ValueError, zipfile.BadZipFile) as exc:
+    except (requests.RequestException, RuntimeError, ValueError, zipfile.BadZipFile) as exc:
         logger.warning('%s failed for %s: %s', source, ep.key, exc.__class__.__name__)
         return None  # an error is not a miss: try again next time
     logger.info('%s for %s: %s (%.1fs)', source, ep.key, 'found' if vtt else 'none', time.monotonic() - started)
@@ -434,18 +448,21 @@ def _fetch_version(source: str, ep: Episode, english_vtt_url: Optional[str]) -> 
 def _english_text(ep: Episode, english_vtt_url: Optional[str]) -> Optional[str]:
     """The English subtitles to translate: the stream's own (anime on Source 1), or for any
     other video an English file from SubDL"""
-    try:
-        if english_vtt_url:
-            return decode_text(requests.get(english_vtt_url, timeout=TIMEOUT).content)
-        if api_config.SUBDL_API_KEY:
-            return from_subdl(ep, 'EN')
-    except (requests.RequestException, ValueError, zipfile.BadZipFile) as exc:
-        logger.warning('English subtitles not loaded for %s: %s', ep.key, exc.__class__.__name__)
+    if english_vtt_url:
+        response = requests.get(english_vtt_url, timeout=TIMEOUT)
+        response.raise_for_status()
+        return decode_text(response.content)
+    if api_config.SUBDL_API_KEY:
+        return from_subdl(ep, 'EN')
     return None
 
 
 def _translate_version(ep: Episode, english_vtt_url: Optional[str]) -> Optional[dict]:
-    english = _english_text(ep, english_vtt_url)
+    try:
+        english = _english_text(ep, english_vtt_url)
+    except (requests.RequestException, RuntimeError, ValueError, zipfile.BadZipFile) as exc:
+        logger.warning('English subtitles failed for %s: %s', ep.key, exc.__class__.__name__)
+        return None
     if not english:
         _remember_miss('deepl', ep.key)  # no English file anywhere: nothing to translate
         return None
