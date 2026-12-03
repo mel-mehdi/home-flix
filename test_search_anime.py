@@ -115,5 +115,43 @@ class AnimeOpenRouteTests(_SignedInTestCase):
         self.assertEqual(response.headers['Location'], '/series/tt1234567')
 
 
+class AnimePlayerNextEpisodeTests(_SignedInTestCase):
+    def test_tmdb_episode_player_links_to_the_next_tmdb_episode(self):
+        with patch.object(media_server.emnex_client, 'get', return_value={'hls': 'https://example.test/video.m3u8'}), \
+                patch.object(media_server, '_next_tmdb_episode_coordinates', return_value=(2, 1)):
+            response = self.client.get(
+                '/watch/emnex/20/12?tmdb=334779&kind=tv&s=1&e=12&title=Test+Anime'
+            )
+
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn('id="nextEpisodeButton"', page)
+        self.assertIn('/watch/emnex/tmdb/tv/334779/2/1', page)
+
+    def test_movie_player_does_not_show_next_episode(self):
+        with patch.object(media_server.emnex_client, 'get', return_value={'hls': 'https://example.test/video.m3u8'}):
+            response = self.client.get('/watch/emnex/20/1?kind=movie')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('id="nextEpisodeButton"', response.get_data(as_text=True))
+
+    def test_tmdb_episode_coordinates_roll_over_to_next_season(self):
+        with patch.object(media_server, '_tmdb_seasons', return_value=[
+            {'season_number': 1, 'episode_count': 12},
+            {'season_number': 2, 'episode_count': 10},
+        ]):
+            next_episode = media_server._next_tmdb_episode_coordinates(334779, 1, 12)
+
+        self.assertEqual(next_episode, (2, 1))
+
+    def test_final_known_episode_has_no_next_episode(self):
+        with patch.object(media_server, '_tmdb_seasons', return_value=[
+            {'season_number': 1, 'episode_count': 12},
+        ]):
+            next_episode = media_server._next_tmdb_episode_coordinates(334779, 1, 12)
+
+        self.assertIsNone(next_episode)
+
+
 if __name__ == '__main__':
     unittest.main()

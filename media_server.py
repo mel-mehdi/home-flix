@@ -605,6 +605,30 @@ def watch_emnex_episode(anilist_id, episode_number):
     if not hls_url:
         return _emnex_unavailable(EmnexAnimeError('EmnexAnime did not return a playable HLS source'))
 
+    next_episode_url = None
+    tmdb_id = request.args.get('tmdb', type=int)
+    if request.args.get('kind') == 'tv' and tmdb_id:
+        season = request.args.get('s', type=int)
+        episode = request.args.get('e', type=int)
+        if season and episode:
+            next_episode = _next_tmdb_episode_coordinates(tmdb_id, season, episode)
+            if next_episode:
+                next_season, next_number = next_episode
+                next_params = request.args.to_dict()
+                next_params.pop('startAt', None)
+                next_params.update(kind='tv', tmdb=tmdb_id, s=next_season, e=next_number)
+                next_episode_url = (
+                    f"/watch/emnex/tmdb/tv/{tmdb_id}/{next_season}/{next_number}"
+                    f"?{urlencode(next_params)}"
+                )
+    elif request.args.get('kind') != 'movie':
+        next_params = request.args.to_dict()
+        next_params.pop('startAt', None)
+        query = urlencode(next_params)
+        next_episode_url = f"/watch/emnex/{anilist_id}/{episode_number + 1}"
+        if query:
+            next_episode_url += f"?{query}"
+
     return render_template(
         'emnex_player.html',
         hls_url=hls_url,
@@ -620,6 +644,7 @@ def watch_emnex_episode(anilist_id, episode_number):
         # The settings menu lists this episode's servers (/api/emnex/servers/...)
         anilist_id=anilist_id,
         episode_number=episode_number,
+        next_episode_url=next_episode_url,
         # For finding Arabic subtitles when the stream has none (/api/subtitles/arabic)
         arabic_lookup=_arabic_lookup_params(source.get('subtitles') or []),
     )
@@ -1119,6 +1144,23 @@ def _tmdb_seasons(tmdb_id: int) -> List[Dict[str, int]]:
             for season in details.get('seasons') or [] if (season.get('season_number') or 0) > 0]
 
 
+def _next_tmdb_episode_coordinates(tmdb_id: int, season: int, episode: int):
+    """The next regular episode, moving to the next season when needed."""
+    seasons = _tmdb_seasons(tmdb_id)
+    current_index = next((i for i, item in enumerate(seasons)
+                          if item['season_number'] == season), None)
+    if current_index is None:
+        return season, episode + 1
+
+    current = seasons[current_index]
+    if not current['episode_count'] or episode < current['episode_count']:
+        return season, episode + 1
+
+    next_season = next((item['season_number'] for item in seasons[current_index + 1:]
+                        if item['episode_count'] > 0), None)
+    return (next_season, 1) if next_season else None
+
+
 @app.route('/api/tmdb_watched')
 def api_tmdb_watched_list():
     """Titles marked as watched, as "movie:<tmdb id>" / "series:<tmdb id>": a movie with its
@@ -1549,6 +1591,12 @@ def watch_episode(imdb_id, season_number, episode_number):
         embed_sources = add_emnex_source(embed_sources, tmdb_id, 'tv', season_number, episode_number)
         embed_url = embed_sources[0] if embed_sources else ""
 
+        next_episode = _next_tmdb_episode_coordinates(tmdb_id, season_number, episode_number) if tmdb_id else (
+            season_number, episode_number + 1)
+        next_episode_url = (
+            f'/watch/series/{imdb_id}/{next_episode[0]}/{next_episode[1]}' if next_episode else None
+        )
+
         return render_template('player.html',
                              embed_url=embed_url,
                              embed_sources=embed_sources,
@@ -1557,6 +1605,7 @@ def watch_episode(imdb_id, season_number, episode_number):
                              type='episode',
                              imdb_id=imdb_id,
                              tmdb_id=tmdb_id,
+                             next_episode_url=next_episode_url,
                              season=season_number,
                              episode=episode_number)
     except Exception as e:

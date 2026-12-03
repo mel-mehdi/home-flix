@@ -86,6 +86,12 @@
                     </div>
 
                     <div class="top-actions">
+                        {% if type == 'episode' and next_episode_url %}
+                        <a class="top-icon-button" href="{{ next_episode_url }}" aria-label="Next episode" title="Next episode" style="text-decoration: none;">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 5v14l11-7zM18 5h2v14h-2z"/></svg>
+                            <span class="top-button-label">Next episode</span>
+                        </a>
+                        {% endif %}
                         <button class="top-icon-button source-switcher-btn" id="sourceSwitch" type="button" onclick="showSourceMenu()" aria-label="Change source">
                             <svg viewBox="0 0 24 24" aria-hidden="true">
                                 <path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4zm14-1v6l5-3z" fill="currentColor"/>

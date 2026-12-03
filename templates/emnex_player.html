@@ -194,6 +194,11 @@
                 <button class="ctl" id="forwardButton" type="button" aria-label="Forward 10 seconds" title="Forward 10 s (→)">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M18.5 9.5A7.5 7.5 0 1 0 19.4 14"/><path fill="currentColor" d="M20.8 4.6 20 11l-6-2.6z"/><text x="11.7" y="16" text-anchor="middle" font-size="7.2" font-weight="700" fill="currentColor" font-family="Arial, sans-serif">10</text></svg>
                 </button>
+                {% if next_episode_url %}
+                <button class="ctl" id="nextEpisodeButton" type="button" aria-label="Next episode" title="Next episode">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 5v14l11-7zM18 5h2v14h-2z"/></svg>
+                </button>
+                {% endif %}
                 <div class="volume">
                     <div class="volume-pop"><input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Volume"></div>
                     <button class="ctl" id="muteButton" type="button" aria-label="Mute" title="Mute (M)">
@@ -272,12 +277,17 @@
         const outro = {{ outro|tojson }};
         const anilistId = {{ (anilist_id or none)|tojson }};
         const episodeNumber = {{ (episode_number or none)|tojson }};
+        const nextEpisodeUrl = {{ (next_episode_url or none)|tojson }};
         const currentProvider = {{ provider|tojson }};
         const currentType = {{ (track_type or 'sub')|lower|tojson }};
         const video = document.getElementById('video');
         const skipButton = document.getElementById('skipButton');
         const pageParams = new URLSearchParams(location.search);
         const $ = id => document.getElementById(id);
+
+        if (nextEpisodeUrl) {
+            $('nextEpisodeButton').addEventListener('click', () => { location.href = nextEpisodeUrl; });
+        }
 
         // Inside HomeFlix's player (same site), fullscreen and focus belong to that page
         let host = null;
