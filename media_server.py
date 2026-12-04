@@ -499,6 +499,12 @@ def search():
         with _user_db() as db_service:
             movies = db_service.search_movies(query, page=1, per_page=50)
             series = db_service.search_tvshows(query, page=1, per_page=50)
+
+        # The local catalog may not contain every title; search TMDB for missing kinds.
+        if not movies:
+            movies = search_tmdb_movies(query)
+        if not series:
+            series = search_tmdb_series(query)
         
         # Populate image caches
         _populate_image_cache(movies, 'movie')
