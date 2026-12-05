@@ -1794,6 +1794,10 @@ def search_tmdb_series(query, page=1, limit=15):
         series = data.get('results', [])[:limit]
         filtered_series = []
         for show in series:
+            title = show.get('title') or show.get('name') or show.get('original_name')
+            if not title:
+                continue
+            show['title'] = title
             show['tmdb_id'] = show['id']
             # Get IMDB ID
             imdb_id = get_imdb_id(show['tmdb_id'], 'tv')
@@ -2087,7 +2091,7 @@ def search_suggestions():
         for show in series:
             suggestions.append({
                 'id': show.get('imdb_id'),
-                'title': show.get('title'),
+                'title': show.get('title') or show.get('name') or show.get('original_name'),
                 'type': 'series',
                 'year': show.get('first_air_date', '')[:4] if show.get('first_air_date') else '',
                 'poster_url': show.get('poster_url'),
@@ -2096,8 +2100,8 @@ def search_suggestions():
         
         # Sort by relevance (title starts with query) and limit to 6 results
         suggestions.sort(key=lambda x: (
-            not x['title'].lower().startswith(query.lower()),  # Prioritize starts-with matches
-            x['title'].lower()  # Then alphabetically
+            not (x['title'] or '').lower().startswith(query.lower()),  # Prioritize starts-with matches
+            (x['title'] or '').lower()  # Then alphabetically
         ))
         
         return jsonify({'results': suggestions[:6]})
