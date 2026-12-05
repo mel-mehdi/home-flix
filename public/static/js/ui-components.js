@@ -106,6 +106,11 @@ function initializeSearch() {
         console.error('❌ searchSuggestions element not found!');
         return;
     }
+
+    if (searchInput.dataset.searchInitialized === 'true') {
+        return;
+    }
+    searchInput.dataset.searchInitialized = 'true';
     
     // Attach keyup event
     searchInput.addEventListener('keyup', function(event) {
@@ -364,4 +369,10 @@ function initializeHeroNavigation() {
 function initializeSlider(slider) {
     // Grid layout doesn't need slider initialization
     // All content is visible and scrollable vertically
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initializeSearch, { once: true });
+} else {
+    initializeSearch();
 }
