@@ -158,14 +158,15 @@
 
             <!-- Anime from AniList: filled by search-anime.js once the page has loaded -->
             <div class="content-row" id="search-anime" hidden
-                 data-query="{{ query }}"
-                 data-shown='{{ ((movies or []) + (series or [])) | map(attribute="title") | list | tojson }}'>
+                 data-query="{{ query }}">
                 <div class="row-header">
                     <h2 class="row-title">Anime <span id="search-anime-count"></span></h2>
                 </div>
                 <div class="row-slider">
                     <div class="slider-container" id="search-anime-slider"></div>
                 </div>
+                <p id="search-anime-status" hidden aria-live="polite"></p>
+                <button class="load-more-button" id="search-anime-more" type="button" hidden>Load More Anime</button>
             </div>
         </div>
     </div>

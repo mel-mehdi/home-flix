@@ -976,23 +976,21 @@ def api_search_anime():
     The row loads after the page, so AniList being slow or down never holds up movie and TV results.
     """
     query = request.args.get('q', '').strip()
+    page = max(1, request.args.get('page', 1, type=int) or 1)
     if len(query) < 2:
-        return {'results': []}
+        return {'results': [], 'has_next': False}
     try:
-        found = anime_metadata_client.anilist.search(query, 20)
+        found, has_next = anime_metadata_client.anilist.search_page(query, 50, page)
     except AnimeMetadataError as exc:
         logger.warning("AniList search failed for %r: %s", query, exc)
-        return {'results': [], 'error': 'AniList is unavailable'}
+        return {'results': [], 'has_next': False, 'error': 'AniList is unavailable'}
     results = []
     for item in found:
         if item.get('is_adult') or not item.get('id'):
             continue
-        titles = item.get('title') or {}
         results.append({
             'anilist_id': item['id'],
             'title': item.get('canonical_title') or '',
-            # Every name the anime goes by, so the page can leave out titles it already shows
-            'names': [n for n in (titles.get('english'), titles.get('romaji'), titles.get('native')) if n],
             'poster': item.get('poster'),
             'year': item.get('year'),
             'format': item.get('format'),
@@ -1002,7 +1000,7 @@ def api_search_anime():
             'watch_url': f"/watch/emnex/{item['id']}/1",
             'details_url': f"/anime/details/{item['id']}",
         })
-    return {'results': results}
+    return {'results': results, 'has_next': has_next}
 
 
 def _tmdb_match_for_anilist(item: Dict[str, Any]) -> Optional[str]:
