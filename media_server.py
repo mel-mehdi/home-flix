@@ -489,14 +489,6 @@ def _search_result_title(result):
     return result.get('title') or result.get('name') or result.get('original_name') or ''
 
 
-def _has_direct_search_match(results, query):
-    normalized_query = ' '.join(query.casefold().split())
-    return bool(normalized_query) and any(
-        normalized_query == ' '.join(str(_search_result_title(result)).casefold().split())
-        for result in results
-    )
-
-
 def _merge_search_results(preferred, additional):
     merged = []
     seen = set()
@@ -526,11 +518,10 @@ def search():
             movies = db_service.search_movies(query, page=1, per_page=50)
             series = db_service.search_tvshows(query, page=1, per_page=50)
 
-        # Fuzzy local matches must not hide exact results for uncataloged titles.
-        if not _has_direct_search_match(movies, query):
-            movies = _merge_search_results(search_tmdb_movies(query), movies)
-        if not _has_direct_search_match(series, query):
-            series = _merge_search_results(search_tmdb_series(query), series)
+        # Include external results even when a local exact match exists; sequels and
+        # other related titles may not be present in the local catalog.
+        movies = _merge_search_results(search_tmdb_movies(query), movies)
+        series = _merge_search_results(search_tmdb_series(query), series)
         
         # Populate image caches
         _populate_image_cache(movies, 'movie')
@@ -2097,10 +2088,8 @@ def search_suggestions():
             movies = db_service.search_movies(query, page=1, per_page=per_page)
             series = db_service.search_tvshows(query, page=1, per_page=per_page)
 
-        if not movies or (len(query.split()) > 1 and not _has_direct_search_match(movies, query)):
-            movies = _merge_search_results(search_tmdb_movies(query, limit=per_page), movies)
-        if not series or (len(query.split()) > 1 and not _has_direct_search_match(series, query)):
-            series = _merge_search_results(search_tmdb_series(query, limit=per_page), series)
+        movies = _merge_search_results(search_tmdb_movies(query, limit=per_page), movies)
+        series = _merge_search_results(search_tmdb_series(query, limit=per_page), series)
         
         # Add movies to suggestions
         for movie in movies:
