@@ -487,6 +487,34 @@ def index():
 
 @app.route('/search')
 @measure_time
+def _search_result_title(result):
+    return result.get('title') or result.get('name') or result.get('original_name') or ''
+
+
+def _has_direct_search_match(results, query):
+    normalized_query = ' '.join(query.casefold().split())
+    if not normalized_query:
+        return False
+    return any(
+        normalized_query in ' '.join(str(_search_result_title(result)).casefold().split())
+        for result in results
+    )
+
+
+def _merge_search_results(preferred, additional):
+    merged = []
+    seen = set()
+    for result in [*preferred, *additional]:
+        imdb_id = result.get('imdb_id')
+        title = ' '.join(str(_search_result_title(result)).casefold().split())
+        date = result.get('release_date') or result.get('first_air_date') or ''
+        key = ('id', imdb_id) if imdb_id else ('title', title, date)
+        if key not in seen:
+            seen.add(key)
+            merged.append(result)
+    return merged
+
+
 def search():
     """Display search results for movies and series"""
     query = request.args.get('q', '').strip()
@@ -500,11 +528,11 @@ def search():
             movies = db_service.search_movies(query, page=1, per_page=50)
             series = db_service.search_tvshows(query, page=1, per_page=50)
 
-        # The local catalog may not contain every title; search TMDB for missing kinds.
-        if not movies:
-            movies = search_tmdb_movies(query)
-        if not series:
-            series = search_tmdb_series(query)
+        # Fuzzy local matches must not hide an exact result from TMDB for uncataloged titles.
+        if not _has_direct_search_match(movies, query):
+            movies = _merge_search_results(search_tmdb_movies(query), movies)
+        if not _has_direct_search_match(series, query):
+            series = _merge_search_results(search_tmdb_series(query), series)
         
         # Populate image caches
         _populate_image_cache(movies, 'movie')
@@ -2071,10 +2099,10 @@ def search_suggestions():
             movies = db_service.search_movies(query, page=1, per_page=per_page)
             series = db_service.search_tvshows(query, page=1, per_page=per_page)
 
-        if not movies:
-            movies = search_tmdb_movies(query, limit=per_page)
-        if not series:
-            series = search_tmdb_series(query, limit=per_page)
+        if not _has_direct_search_match(movies, query):
+            movies = _merge_search_results(search_tmdb_movies(query, limit=per_page), movies)
+        if not _has_direct_search_match(series, query):
+            series = _merge_search_results(search_tmdb_series(query, limit=per_page), series)
         
         # Add movies to suggestions
         for movie in movies:
