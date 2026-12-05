@@ -211,6 +211,19 @@ body {
     color: var(--hf-text-2);
 }
 
+.search-input::selection {
+    background: var(--hf-red);
+    color: #fff;
+}
+
+.search-input:-webkit-autofill,
+.search-input:-webkit-autofill:hover,
+.search-input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--hf-text);
+    -webkit-box-shadow: 0 0 0 1000px #080808 inset;
+    caret-color: var(--hf-text);
+}
+
 .search-toggle {
     width: 40px;
     height: 38px;
@@ -229,6 +242,36 @@ body {
     border-radius: var(--hf-radius);
     box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7);
     overflow: hidden;
+}
+
+.suggestion-item.loading {
+    min-height: 48px;
+    gap: 10px;
+    color: var(--hf-text-2);
+    font-size: 13px;
+}
+
+.suggestion-item.loading::before {
+    content: '';
+    width: 14px;
+    height: 14px;
+    border: 2px solid rgba(255, 255, 255, 0.18);
+    border-top-color: var(--hf-red);
+    border-radius: 50%;
+    animation: hf-search-loading-spin 0.75s linear infinite;
+}
+
+@keyframes hf-search-loading-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .suggestion-item.loading::before {
+        animation: none;
+        border-color: var(--hf-red);
+    }
 }
 
 .suggestion-item:hover {
@@ -1101,6 +1144,10 @@ body {
 }
 
 @media (max-width: 950px) {
+    .navbar-right {
+        position: static;
+    }
+
     .search-container,
     .search-container.active,
     .search-container:focus-within {
@@ -1114,8 +1161,11 @@ body {
     .search-container.active,
     .search-container:focus-within {
         position: absolute;
-        right: var(--hf-gutter);
-        width: calc(100vw - 2 * var(--hf-gutter));
+        left: var(--hf-gutter);
+        right: calc(var(--hf-gutter) + 44px);
+        width: auto;
+        max-width: none;
+        margin-right: 0;
         padding-left: 14px;
         background: rgba(8, 8, 8, 0.95);
         border-color: var(--hf-red);
