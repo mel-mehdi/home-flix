@@ -508,20 +508,31 @@ def _merge_search_results(preferred, additional):
 def search():
     """Display search results for movies and series"""
     query = request.args.get('q', '').strip()
+    page = max(1, request.args.get('page', 1, type=int) or 1)
     
     if not query or len(query) < 2:
         return redirect('/')
     
     try:
+        local_page_size = 50
+        external_page_size = 20
         # Search database for movies and series
         with _user_db() as db_service:
-            movies = db_service.search_movies(query, page=1, per_page=50)
-            series = db_service.search_tvshows(query, page=1, per_page=50)
+            local_movies = db_service.search_movies(query, page=page, per_page=local_page_size)
+            local_series = db_service.search_tvshows(query, page=page, per_page=local_page_size)
 
         # Include external results even when a local exact match exists; sequels and
         # other related titles may not be present in the local catalog.
-        movies = _merge_search_results(search_tmdb_movies(query), movies)
-        series = _merge_search_results(search_tmdb_series(query), series)
+        external_movies = search_tmdb_movies(query, page=page, limit=external_page_size)
+        external_series = search_tmdb_series(query, page=page, limit=external_page_size)
+        movies = _merge_search_results(external_movies, local_movies)
+        series = _merge_search_results(external_series, local_series)
+        has_next = any((
+            len(local_movies) == local_page_size,
+            len(local_series) == local_page_size,
+            len(external_movies) == external_page_size,
+            len(external_series) == external_page_size,
+        ))
         
         # Populate image caches
         _populate_image_cache(movies, 'movie')
@@ -529,6 +540,8 @@ def search():
         
         return render_template('search_results.html', 
                              query=query,
+                             page=page,
+                             has_next=has_next,
                              movies=movies, 
                              series=series)
     except Exception as e:

@@ -144,6 +144,18 @@
                 </div>
             {% endif %}
 
+            {% if page > 1 or has_next %}
+            <nav aria-label="Search result pages" style="display: flex; align-items: center; justify-content: center; gap: 16px;">
+                {% if page > 1 %}
+                <a class="load-more-button" href="{{ url_for('search', q=query, page=page - 1) }}" style="text-decoration: none;">Previous</a>
+                {% endif %}
+                <span>Page {{ page }}</span>
+                {% if has_next %}
+                <a class="load-more-button" href="{{ url_for('search', q=query, page=page + 1) }}" style="text-decoration: none;">Next</a>
+                {% endif %}
+            </nav>
+            {% endif %}
+
             <!-- Anime from AniList: filled by search-anime.js once the page has loaded -->
             <div class="content-row" id="search-anime" hidden
                  data-query="{{ query }}"
