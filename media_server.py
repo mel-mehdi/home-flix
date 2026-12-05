@@ -1374,9 +1374,11 @@ def series_details(imdb_id):
             series_dict = {
                 'title': tv_data.get('name'),
                 'overview': tv_data.get('overview'),
-                'poster_path': tv_data.get('poster_path'),
-                'backdrop_path': tv_data.get('backdrop_path'),
+                'poster_url': tmdb_poster_url(tv_data.get('poster_path')),
+                'backdrop_url': tmdb_backdrop_url(tv_data.get('backdrop_path')),
                 'first_air_date': tv_data.get('first_air_date'),
+                'year': (tv_data.get('first_air_date') or '')[:4],
+                'number_of_seasons': tv_data.get('number_of_seasons'),
                 'vote_average': tv_data.get('vote_average'),
                 'vote_count': tv_data.get('vote_count'),
                 'popularity': tv_data.get('popularity'),
