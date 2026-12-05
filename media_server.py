@@ -1756,13 +1756,13 @@ def _redirect_to_image(image_url: str) -> Response:
     response.headers['Cache-Control'] = 'private, max-age=86400'
     return response
 
-def search_tmdb_movies(query, page=1):
+def search_tmdb_movies(query, page=1, limit=15):
     """Search movies using TMDB API"""
     try:
         url = f"{api_config.TMDB_BASE_URL}/search/movie"
         params = {'query': query, 'page': page}
         data = get_cached_tmdb_data(url, str(params))
-        movies = data.get('results', [])[:15]  # Limit to 15
+        movies = data.get('results', [])[:limit]
         filtered_movies = []
         for movie in movies:
             movie['tmdb_id'] = movie['id']
@@ -1785,13 +1785,13 @@ def search_tmdb_movies(query, page=1):
         logger.error(f" searching TMDB movies: {e}")
         return []
 
-def search_tmdb_series(query, page=1):
+def search_tmdb_series(query, page=1, limit=15):
     """Search TV series using TMDB API"""
     try:
         url = f"{api_config.TMDB_BASE_URL}/search/tv"
         params = {'query': query, 'page': page}
         data = get_cached_tmdb_data(url, str(params))
-        series = data.get('results', [])[:15]  # Limit to 15
+        series = data.get('results', [])[:limit]
         filtered_series = []
         for show in series:
             show['tmdb_id'] = show['id']
@@ -2066,6 +2066,11 @@ def search_suggestions():
         with _user_db() as db_service:
             movies = db_service.search_movies(query, page=1, per_page=per_page)
             series = db_service.search_tvshows(query, page=1, per_page=per_page)
+
+        if not movies:
+            movies = search_tmdb_movies(query, limit=per_page)
+        if not series:
+            series = search_tmdb_series(query, limit=per_page)
         
         # Add movies to suggestions
         for movie in movies:

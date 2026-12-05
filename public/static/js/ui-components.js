@@ -114,9 +114,6 @@ function initializeSearch() {
         } else if (event.key === 'Escape') {
             // Escape key handling is already in the global listener
             return;
-        } else {
-            // Trigger live search suggestions
-            handleSearchInput();
         }
     });
     
@@ -129,10 +126,12 @@ function initializeSearch() {
 // Handle search input and fetch suggestions
 let searchDebounceTimer = null;
 let currentSearchRequest = null;
+let searchRequestSequence = 0;
 
 function handleSearchInput() {
     const searchInput = document.getElementById('searchInput');
     const query = searchInput.value.trim();
+    const requestSequence = ++searchRequestSequence;
     
     // Clear existing timer
     if (searchDebounceTimer) {
@@ -152,14 +151,14 @@ function handleSearchInput() {
     
     // Debounce the search to avoid too many requests
     searchDebounceTimer = setTimeout(() => {
-        fetchSearchSuggestions(query);
+        fetchSearchSuggestions(query, requestSequence);
     }, 300); // Wait 300ms after user stops typing
 }
 
 // Fetch search suggestions from the backend
-function fetchSearchSuggestions(query) {
+function fetchSearchSuggestions(query, requestSequence) {
     const suggestionsContainer = document.getElementById('searchSuggestions');
-    
+    const searchInput = document.getElementById('searchInput');
     
     if (!suggestionsContainer) {
         console.error('❌ Search suggestions container not found');
@@ -169,6 +168,11 @@ function fetchSearchSuggestions(query) {
     // Create new AbortController for this request
     const controller = new AbortController();
     currentSearchRequest = controller;
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+    }, 10000);
     
     // Show loading state
     suggestionsContainer.innerHTML = '<div class="suggestion-item loading">Searching...</div>';
@@ -180,18 +184,32 @@ function fetchSearchSuggestions(query) {
         signal: controller.signal
     })
     .then(response => {
+        if (!response.ok) {
+            throw new Error(`Search request failed with status ${response.status}`);
+        }
         return response.json();
     })
     .then(data => {
+        if (requestSequence !== searchRequestSequence || searchInput.value.trim() !== query) {
+            return;
+        }
         displaySearchSuggestions(data.results, query);
-        currentSearchRequest = null;
     })
     .catch(error => {
-        if (error.name !== 'AbortError') {
-            console.error('❌ Error fetching suggestions:', error);
-            suggestionsContainer.innerHTML = '<div class="suggestion-item error">Error loading suggestions</div>';
+        if (requestSequence !== searchRequestSequence) {
+            return;
         }
-        currentSearchRequest = null;
+        if (error.name !== 'AbortError' || timedOut) {
+            console.error('❌ Error fetching suggestions:', error);
+            const message = timedOut ? 'Search timed out. Try again.' : 'Error loading suggestions';
+            suggestionsContainer.innerHTML = `<div class="suggestion-item error">${message}</div>`;
+        }
+    })
+    .finally(() => {
+        clearTimeout(timeoutId);
+        if (currentSearchRequest === controller) {
+            currentSearchRequest = null;
+        }
     });
 }
 
