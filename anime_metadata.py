@@ -4,7 +4,7 @@ AniList and Kitsu provide catalog/episode metadata, not playable media. Their
 records do not prove that Arabic audio or subtitles are available.
 """
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
@@ -24,6 +24,7 @@ def _anilist_search_query() -> str:
     return '''
     query SearchAnime($search: String, $page: Int, $perPage: Int) {
       Page(page: $page, perPage: $perPage) {
+        pageInfo { hasNextPage }
         media(search: $search, type: ANIME) {
           id
           idMal
@@ -51,11 +52,15 @@ class AniListClient:
         self.timeout = timeout
 
     def search(self, query: str, limit: int = 15) -> List[Dict[str, Any]]:
+        return self.search_page(query, limit)[0]
+
+    def search_page(self, query: str, limit: int = 15, page: int = 1) -> Tuple[List[Dict[str, Any]], bool]:
         query = query.strip()
         if len(query) < 2:
-            return []
+            return [], False
         limit = max(1, min(limit, 50))
-        cache_key = f'{query.lower()}:{limit}'
+        page = max(1, page)
+        cache_key = f'{query.lower()}:{page}:{limit}'
         cached = cache_manager.get('anilist', cache_key, 3600)
         if cached is not None:
             return cached
@@ -67,7 +72,7 @@ class AniListClient:
                     api_config.ANILIST_GRAPHQL_URL,
                     json={'query': _anilist_search_query(), 'variables': {
                         'search': query,
-                        'page': 1,
+                        'page': page,
                         'perPage': limit,
                     }},
                     timeout=self.timeout,
@@ -83,11 +88,13 @@ class AniListClient:
                 payload = response.json()
                 if payload.get('errors'):
                     raise AnimeMetadataError(str(payload['errors'][0].get('message', 'AniList query failed')))
-                media = (payload.get('data') or {}).get('Page', {}).get('media') or []
+                page_data = (payload.get('data') or {}).get('Page') or {}
+                media = page_data.get('media') or []
                 normalized = [_normalize_anilist_media(item) for item in media]
                 normalized = [item for item in normalized if not item['is_adult']]
-                cache_manager.set('anilist', cache_key, normalized)
-                return normalized
+                result = (normalized, bool((page_data.get('pageInfo') or {}).get('hasNextPage')))
+                cache_manager.set('anilist', cache_key, result)
+                return result
             except requests.RequestException as exc:
                 last_error = exc
                 time.sleep(attempt + 1)

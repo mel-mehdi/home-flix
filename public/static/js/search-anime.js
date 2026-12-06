@@ -1,10 +1,6 @@
-// Search page: an "Anime" row with AniList results, loaded after the page so a slow AniList
-// never holds up the movie and TV results. Anime already shown in those rows are left out.
+// Search page: an "Anime" row with paginated AniList results, loaded independently so a slow
+// AniList never holds up the movie and TV results.
 (function () {
-    function normalize(text) {
-        return String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-    }
-
     function el(tag, className, text) {
         const node = document.createElement(tag);
         if (className) node.className = className;
@@ -25,6 +21,7 @@
     function card(anime) {
         const root = el('div', 'title-card loaded');
         root.dataset.type = 'anime';
+        root.dataset.id = anime.anilist_id;
         const image = el('div', 'title-card-image');
         if (anime.poster) {
             const img = el('img');
@@ -62,28 +59,58 @@
     async function load() {
         const row = document.getElementById('search-anime');
         if (!row) return;
-        let shown = [];
-        try { shown = JSON.parse(row.dataset.shown || '[]'); } catch (e) { /* show everything */ }
-        const already = new Set(shown.map(normalize));
+        const slider = document.getElementById('search-anime-slider');
+        const count = document.getElementById('search-anime-count');
+        const status = document.getElementById('search-anime-status');
+        const more = document.getElementById('search-anime-more');
+        let page = 0;
+        let loaded = 0;
+        let loading = false;
 
-        let results = [];
-        try {
-            const response = await fetch(`/api/search/anime?q=${encodeURIComponent(row.dataset.query || '')}`);
-            if (!response.ok) return;
-            results = (await response.json()).results || [];
-        } catch (e) {
-            return; // AniList unreachable: the page simply has no Anime row
+        async function loadPage(nextPage) {
+            if (loading) return;
+            loading = true;
+            more.disabled = true;
+            more.textContent = 'Loading Anime...';
+            status.hidden = true;
+
+            try {
+                const params = new URLSearchParams({
+                    q: row.dataset.query || '',
+                    page: String(nextPage),
+                });
+                const response = await fetch(`/api/search/anime?${params}`);
+                if (!response.ok) throw new Error(`Anime search failed with status ${response.status}`);
+                const data = await response.json();
+                if (data.error) throw new Error(data.error);
+
+                const results = data.results || [];
+                results.forEach(anime => slider.appendChild(card(anime)));
+                loaded += results.length;
+                page = nextPage;
+                count.textContent = `(${loaded})`;
+                more.hidden = !data.has_next;
+                more.textContent = 'Load More Anime';
+                if (loaded) {
+                    row.hidden = false;
+                    const empty = document.getElementById('search-empty');
+                    if (empty) empty.hidden = true;
+                }
+            } catch (error) {
+                console.error('Error loading anime search results:', error);
+                row.hidden = false;
+                status.textContent = 'Could not load anime. Try again.';
+                status.hidden = false;
+                more.hidden = false;
+                more.textContent = 'Retry Anime Search';
+            } finally {
+                loading = false;
+                more.disabled = false;
+            }
         }
 
-        const others = results.filter(a => !(a.names || [a.title]).some(n => already.has(normalize(n))));
-        if (!others.length) return;
-
-        const slider = document.getElementById('search-anime-slider');
-        others.forEach(anime => slider.appendChild(card(anime)));
-        document.getElementById('search-anime-count').textContent = `(${others.length})`;
-        row.hidden = false;
-        const empty = document.getElementById('search-empty');
-        if (empty) empty.hidden = true;
+        more.addEventListener('click', () => loadPage(page + 1));
+        loadPage(1);
     }
 
     document.addEventListener('DOMContentLoaded', load);

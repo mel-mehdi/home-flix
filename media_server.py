@@ -497,14 +497,6 @@ def _search_result_title(result):
     return result.get('title') or result.get('name') or result.get('original_name') or ''
 
 
-def _has_direct_search_match(results, query):
-    normalized_query = ' '.join(query.casefold().split())
-    return bool(normalized_query) and any(
-        normalized_query == ' '.join(str(_search_result_title(result)).casefold().split())
-        for result in results
-    )
-
-
 def _merge_search_results(preferred, additional):
     merged = []
     seen = set()
@@ -524,21 +516,31 @@ def _merge_search_results(preferred, additional):
 def search():
     """Display search results for movies and series"""
     query = request.args.get('q', '').strip()
+    page = max(1, request.args.get('page', 1, type=int) or 1)
     
     if not query or len(query) < 2:
         return redirect('/')
     
     try:
+        local_page_size = 50
+        external_page_size = 20
         # Search database for movies and series
         with _user_db() as db_service:
-            movies = db_service.search_movies(query, page=1, per_page=50)
-            series = db_service.search_tvshows(query, page=1, per_page=50)
+            local_movies = db_service.search_movies(query, page=page, per_page=local_page_size)
+            local_series = db_service.search_tvshows(query, page=page, per_page=local_page_size)
 
-        # Fuzzy local matches must not hide exact results for uncataloged titles.
-        if not _has_direct_search_match(movies, query):
-            movies = _merge_search_results(search_tmdb_movies(query), movies)
-        if not _has_direct_search_match(series, query):
-            series = _merge_search_results(search_tmdb_series(query), series)
+        # Include external results even when a local exact match exists; sequels and
+        # other related titles may not be present in the local catalog.
+        external_movies = search_tmdb_movies(query, page=page, limit=external_page_size)
+        external_series = search_tmdb_series(query, page=page, limit=external_page_size)
+        movies = _merge_search_results(external_movies, local_movies)
+        series = _merge_search_results(external_series, local_series)
+        has_next = any((
+            len(local_movies) == local_page_size,
+            len(local_series) == local_page_size,
+            len(external_movies) == external_page_size,
+            len(external_series) == external_page_size,
+        ))
         
         # Populate image caches
         _populate_image_cache(movies, 'movie')
@@ -546,6 +548,8 @@ def search():
         
         return render_template('search_results.html', 
                              query=query,
+                             page=page,
+                             has_next=has_next,
                              movies=movies, 
                              series=series)
     except Exception as e:
@@ -1056,23 +1060,21 @@ def api_search_anime():
     The row loads after the page, so AniList being slow or down never holds up movie and TV results.
     """
     query = request.args.get('q', '').strip()
+    page = max(1, request.args.get('page', 1, type=int) or 1)
     if len(query) < 2:
-        return {'results': []}
+        return {'results': [], 'has_next': False}
     try:
-        found = anime_metadata_client.anilist.search(query, 20)
+        found, has_next = anime_metadata_client.anilist.search_page(query, 50, page)
     except AnimeMetadataError as exc:
         logger.warning("AniList search failed for %r: %s", query, exc)
-        return {'results': [], 'error': 'AniList is unavailable'}
+        return {'results': [], 'has_next': False, 'error': 'AniList is unavailable'}
     results = []
     for item in found:
         if item.get('is_adult') or not item.get('id'):
             continue
-        titles = item.get('title') or {}
         results.append({
             'anilist_id': item['id'],
             'title': item.get('canonical_title') or '',
-            # Every name the anime goes by, so the page can leave out titles it already shows
-            'names': [n for n in (titles.get('english'), titles.get('romaji'), titles.get('native')) if n],
             'poster': item.get('poster'),
             'year': item.get('year'),
             'format': item.get('format'),
@@ -1082,7 +1084,7 @@ def api_search_anime():
             'watch_url': f"/watch/emnex/{item['id']}/1",
             'details_url': f"/anime/details/{item['id']}",
         })
-    return {'results': results}
+    return {'results': results, 'has_next': has_next}
 
 
 def _tmdb_match_for_anilist(item: Dict[str, Any]) -> Optional[str]:
@@ -1467,9 +1469,11 @@ def series_details(imdb_id):
             series_dict = {
                 'title': tv_data.get('name'),
                 'overview': tv_data.get('overview'),
-                'poster_path': tv_data.get('poster_path'),
-                'backdrop_path': tv_data.get('backdrop_path'),
+                'poster_url': tmdb_poster_url(tv_data.get('poster_path')),
+                'backdrop_url': tmdb_backdrop_url(tv_data.get('backdrop_path')),
                 'first_air_date': tv_data.get('first_air_date'),
+                'year': (tv_data.get('first_air_date') or '')[:4],
+                'number_of_seasons': tv_data.get('number_of_seasons'),
                 'vote_average': tv_data.get('vote_average'),
                 'vote_count': tv_data.get('vote_count'),
                 'popularity': tv_data.get('popularity'),
@@ -2181,10 +2185,8 @@ def search_suggestions():
             movies = db_service.search_movies(query, page=1, per_page=per_page)
             series = db_service.search_tvshows(query, page=1, per_page=per_page)
 
-        if not movies or (len(query.split()) > 1 and not _has_direct_search_match(movies, query)):
-            movies = _merge_search_results(search_tmdb_movies(query, limit=per_page), movies)
-        if not series or (len(query.split()) > 1 and not _has_direct_search_match(series, query)):
-            series = _merge_search_results(search_tmdb_series(query, limit=per_page), series)
+        movies = _merge_search_results(search_tmdb_movies(query, limit=per_page), movies)
+        series = _merge_search_results(search_tmdb_series(query, limit=per_page), series)
         
         # Add movies to suggestions
         for movie in movies:
