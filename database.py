@@ -126,6 +126,15 @@ class User(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class ProviderApiUsage(Base):
+    """Shared daily request budget for optional quota-limited sports providers."""
+    __tablename__ = 'provider_api_usage'
+
+    provider = Column(String(40), primary_key=True)
+    usage_date = Column(String(10), primary_key=True)
+    request_count = Column(Integer, nullable=False, default=0)
+
+
 class MyList(Base):
     __tablename__ = 'my_list'
 

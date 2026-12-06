@@ -1,0 +1,333 @@
+"""Normalized football services used by HomeFlix routes and templates."""
+from datetime import datetime, timedelta, timezone
+import logging
+from typing import Any, Dict, List, Optional, Tuple
+
+from football_providers import (
+    APIFootballProvider,
+    FIFAProvider,
+    FootballDataService,
+    FootballProviderError,
+    SNRTProvider,
+    ScoreBatProvider,
+    UEFATVProvider,
+    provider_registry,
+)
+
+logger = logging.getLogger(__name__)
+
+_LIVE_STATUSES = {'IN_PLAY', 'PAUSED', 'LIVE', '1H', '2H', 'HT', 'ET', 'P', 'INT'}
+_FINISHED_STATUSES = {'FINISHED', 'FT', 'AET', 'PEN'}
+_UPCOMING_STATUSES = {'SCHEDULED', 'TIMED', 'NS'}
+
+
+def _score_value(primary: Any, fallback: Any) -> Optional[int]:
+    return primary if isinstance(primary, int) else fallback if isinstance(fallback, int) else None
+
+
+def normalize_football_data_match(match: Dict[str, Any]) -> Dict[str, Any]:
+    """Convert football-data.org's v4 match response to HomeFlix's stable model."""
+    status = str(match.get('status') or 'UNKNOWN').upper()
+    score_data = match.get('score') or {}
+    full_time = score_data.get('fullTime') or {}
+    half_time = score_data.get('halfTime') or {}
+    fallback = half_time if status in _LIVE_STATUSES else {}
+    score = {
+        'home': _score_value(full_time.get('home'), fallback.get('home')),
+        'away': _score_value(full_time.get('away'), fallback.get('away')),
+    }
+    if status not in _LIVE_STATUSES | _FINISHED_STATUSES:
+        score = None
+    elif score['home'] is None and score['away'] is None:
+        score = None
+
+    home = match.get('homeTeam') or {}
+    away = match.get('awayTeam') or {}
+    competition = match.get('competition') or {}
+    raw_id = match.get('id')
+    return {
+        'id': f'football-data:{raw_id}' if raw_id is not None else None,
+        'provider': 'football-data',
+        'homeTeam': {
+            'id': home.get('id'),
+            'name': home.get('name') or 'Unknown team',
+            'shortName': home.get('shortName'),
+            'crest': home.get('crest'),
+        },
+        'awayTeam': {
+            'id': away.get('id'),
+            'name': away.get('name') or 'Unknown team',
+            'shortName': away.get('shortName'),
+            'crest': away.get('crest'),
+        },
+        'competition': {
+            'id': competition.get('id'),
+            'name': competition.get('name') or 'Competition',
+            'code': competition.get('code'),
+            'emblem': competition.get('emblem'),
+        },
+        'kickoff': match.get('utcDate'),
+        'status': (
+            'LIVE' if status in _LIVE_STATUSES else
+            'FINISHED' if status in _FINISHED_STATUSES else
+            'UPCOMING' if status in _UPCOMING_STATUSES else 'UNKNOWN'
+        ),
+        'statusDetail': status,
+        'score': score,
+        'videos': [],
+        'playback': {
+            'available': False,
+            'type': None,
+            'provider': None,
+            'url': None,
+            'embedAllowed': False,
+        },
+    }
+
+
+def normalize_api_football_match(fixture: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalize one API-Football fixture without treating its metadata as a stream."""
+    record = fixture.get('fixture') or {}
+    teams = fixture.get('teams') or {}
+    goals = fixture.get('goals') or {}
+    league = fixture.get('league') or {}
+    status_data = record.get('status') or {}
+    raw_status = str(status_data.get('short') or 'UNKNOWN').upper()
+    status = 'LIVE' if raw_status in _LIVE_STATUSES else (
+        'FINISHED' if raw_status in _FINISHED_STATUSES else
+        'UPCOMING' if raw_status in _UPCOMING_STATUSES else 'UNKNOWN'
+    )
+    return {
+        'id': f"api-football:{record.get('id')}" if record.get('id') is not None else None,
+        'provider': 'api-football',
+        'homeTeam': _normalize_api_team(teams.get('home') or {}),
+        'awayTeam': _normalize_api_team(teams.get('away') or {}),
+        'competition': {
+            'id': league.get('id'),
+            'name': league.get('name') or 'Competition',
+            'code': None,
+            'emblem': league.get('logo'),
+        },
+        'kickoff': record.get('date'),
+        'status': status,
+        'statusDetail': status_data.get('long') or raw_status,
+        'score': {
+            'home': goals.get('home') if isinstance(goals.get('home'), int) else None,
+            'away': goals.get('away') if isinstance(goals.get('away'), int) else None,
+        },
+        'videos': [],
+        'playback': {
+            'available': False,
+            'type': None,
+            'provider': None,
+            'url': None,
+            'embedAllowed': False,
+        },
+    }
+
+
+def _normalize_api_team(team: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        'id': team.get('id'),
+        'name': team.get('name') or 'Unknown team',
+        'shortName': team.get('name'),
+        'crest': team.get('logo'),
+    }
+
+
+class FootballFixturesService:
+    def __init__(self, football_data: Optional[FootballDataService] = None,
+                 api_football: Optional[APIFootballProvider] = None):
+        self.football_data = football_data or FootballDataService()
+        self.api_football = api_football or APIFootballProvider()
+
+    def competitions(self) -> List[Dict[str, Any]]:
+        try:
+            competitions = self.football_data.competitions()
+        except FootballProviderError:
+            if not self.api_football.enabled:
+                raise
+            competitions = []
+        if not self.api_football.enabled:
+            return competitions
+        try:
+            secondary = self.api_football.competitions()
+        except FootballProviderError as exc:
+            if not competitions:
+                raise
+            logger.info('Using football-data.org competitions only: %s', exc)
+            return competitions
+
+        known = {
+            ((item.get('name') or '').casefold(), ((item.get('area') or {}).get('name') or '').casefold())
+            for item in competitions
+        }
+        for item in secondary:
+            league = item.get('league') or {}
+            country = item.get('country') or {}
+            seasons = item.get('seasons') or []
+            current = next((season for season in seasons if season.get('current')), None)
+            name, area = league.get('name') or 'Competition', country.get('name') or ''
+            league_id, season_year = league.get('id'), (current or {}).get('year')
+            if not isinstance(league_id, int) or not isinstance(season_year, int):
+                continue
+            key = (name.casefold(), area.casefold())
+            if key in known:
+                continue
+            known.add(key)
+            competitions.append({
+                'id': f'api-football:{league_id}:{season_year}',
+                'provider': 'api-football',
+                'name': name,
+                'area': {'name': area},
+                'plan': None,
+                'currentSeason': {
+                    'startDate': (current or {}).get('start'),
+                    'endDate': (current or {}).get('end'),
+                },
+            })
+        return competitions
+
+    def matches(self, window: str = 'upcoming') -> List[Dict[str, Any]]:
+        date_from, date_to = self._date_window(window)
+        try:
+            matches = self.football_data.matches(date_from.isoformat(), date_to.isoformat())
+        except FootballProviderError:
+            if window != 'live' or not self.api_football.enabled:
+                raise
+            return [
+                normalize_api_football_match(fixture)
+                for fixture in self.api_football.live_fixtures()
+            ]
+        normalized = [normalize_football_data_match(match) for match in matches]
+        if window == 'live':
+            normalized = [match for match in normalized if match['status'] == 'LIVE']
+            if self.api_football.enabled:
+                try:
+                    secondary = [
+                        normalize_api_football_match(fixture)
+                        for fixture in self.api_football.live_fixtures()
+                    ]
+                except FootballProviderError as exc:
+                    logger.info('Using football-data.org live scores only: %s', exc)
+                else:
+                    seen = {
+                        (match['homeTeam']['name'].casefold(), match['awayTeam']['name'].casefold())
+                        for match in normalized
+                    }
+                    for match in secondary:
+                        teams = (
+                            match['homeTeam']['name'].casefold(),
+                            match['awayTeam']['name'].casefold(),
+                        )
+                        if teams not in seen:
+                            normalized.append(match)
+                            seen.add(teams)
+        elif window in ('upcoming', 'week'):
+            normalized = [match for match in normalized if match['status'] == 'UPCOMING']
+        elif window == 'recent':
+            normalized = [match for match in normalized if match['status'] == 'FINISHED']
+        return sorted(normalized, key=lambda match: match.get('kickoff') or '')
+
+    def match(self, provider_match_id: str) -> Dict[str, Any]:
+        provider, separator, raw_id = provider_match_id.partition(':')
+        if not separator or provider not in ('football-data', 'api-football'):
+            raise FootballProviderError('Unsupported match identifier', 404)
+        if not raw_id.isdigit():
+            raise FootballProviderError('Invalid match identifier', 400)
+        if provider == 'api-football':
+            details = self.api_football.match_details(int(raw_id))
+            match = normalize_api_football_match(details['fixture'])
+            match.update({
+                'events': details['events'],
+                'lineups': details['lineups'],
+                'statistics': details['statistics'],
+            })
+            return match
+        match = self.football_data.match(int(raw_id))
+        if not match:
+            raise FootballProviderError('Match not found', 404)
+        return normalize_football_data_match(match)
+
+    def standings(self, competition_id: str) -> Dict[str, Any]:
+        if competition_id.startswith('api-football:'):
+            parts = competition_id.split(':')
+            if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
+                raise FootballProviderError('Invalid competition identifier', 400)
+            payload = self.api_football.standings(int(parts[1]), int(parts[2]))
+            league = ((payload[0].get('league') or {}) if payload else {})
+            tables = league.get('standings') or []
+            rows = tables[0] if tables else []
+            return {
+                'provider': 'api-football',
+                'standings': [{
+                    'type': 'TOTAL',
+                    'table': [{
+                        'position': row.get('rank'),
+                        'team': {'name': (row.get('team') or {}).get('name')},
+                        'playedGames': ((row.get('all') or {}).get('played')),
+                        'points': row.get('points'),
+                    } for row in rows],
+                }],
+            }
+        if not competition_id.isdigit():
+            raise FootballProviderError('Invalid competition identifier', 400)
+        return self.football_data.standings(int(competition_id))
+
+    @staticmethod
+    def _date_window(window: str) -> Tuple[Any, Any]:
+        if window not in ('live', 'upcoming', 'recent', 'week'):
+            raise FootballProviderError('window must be live, upcoming, recent, or week', 400)
+        today = datetime.now(timezone.utc).date()
+        # All three dashboard panels share this exact cache key and one API call.
+        return today - timedelta(days=7), today + timedelta(days=7)
+
+
+class LiveScoreService:
+    def __init__(self, fixtures_service: Optional[FootballFixturesService] = None):
+        self.fixtures_service = fixtures_service or FootballFixturesService()
+
+    def live_matches(self) -> List[Dict[str, Any]]:
+        return self.fixtures_service.matches('live')
+
+
+class VideoProviderService:
+    def __init__(self, scorebat: Optional[ScoreBatProvider] = None):
+        self.scorebat = scorebat or ScoreBatProvider()
+
+    def videos(self) -> List[Dict[str, Any]]:
+        return self.scorebat.feed()
+
+
+class MatchAvailabilityService:
+    """Only providers with a verified match-specific embed can mark playback available."""
+
+    def availability(self, match: Dict[str, Any]) -> Dict[str, Any]:
+        message = (
+            'No authorized live stream is available through HomeFlix for this match.'
+            if match.get('status') in ('LIVE', 'UPCOMING')
+            else 'No authorized replay is available through HomeFlix for this match.'
+        )
+        return {
+            'available': False,
+            'type': None,
+            'provider': None,
+            'url': None,
+            'embedAllowed': False,
+            'message': message,
+            'officialViewingLinks': [
+                {'provider': 'fifa-plus', 'name': FIFAProvider.name, 'url': FIFAProvider.url},
+                {'provider': 'uefa-tv', 'name': UEFATVProvider.name, 'url': UEFATVProvider.url},
+                {'provider': 'snrt-live', 'name': SNRTProvider.name, 'url': SNRTProvider.url},
+            ],
+        }
+
+
+football_fixtures_service = FootballFixturesService()
+live_score_service = LiveScoreService(football_fixtures_service)
+video_provider_service = VideoProviderService()
+match_availability_service = MatchAvailabilityService()
+
+
+def sports_provider_registry() -> List[Dict[str, Any]]:
+    return provider_registry()

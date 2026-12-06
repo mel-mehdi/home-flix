@@ -45,6 +45,9 @@ class APIConfig:
     OPENSUBTITLES_USERNAME: str = os.getenv('OPENSUBTITLES_USERNAME', '')
     OPENSUBTITLES_PASSWORD: str = os.getenv('OPENSUBTITLES_PASSWORD', '')
     DEEPL_API_KEY: str = os.getenv('DEEPL_API_KEY', '')
+    FOOTBALL_DATA_API_KEY: str = os.getenv('FOOTBALL_DATA_API_KEY', '')
+    API_FOOTBALL_KEY: str = os.getenv('API_FOOTBALL_KEY', '')
+    API_FOOTBALL_ENABLED: bool = os.getenv('API_FOOTBALL_ENABLED', 'false').lower() == 'true'
 
     # Request timeout in seconds
     REQUEST_TIMEOUT: int = 10

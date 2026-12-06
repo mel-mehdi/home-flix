@@ -1,11 +1,12 @@
 {# Top nav for every page except the home page (index.html has its own, which filters in place).
    The links open the home page on the matching tab; init.js reads ?filter= and ?view=.
-   Set `active` to 'tv' or 'movie' to highlight a link, and `solid` for an opaque bar. #}
+   Set `active` to the current section ('tv', 'movie', 'anime', or 'sports') to highlight a link. #}
 {% set nav_links = [
     ('home', 'Home', '/'),
     ('tv', 'TV Shows', '/?filter=tv'),
     ('movie', 'Movies', '/?filter=movie'),
     ('anime', 'Anime', '/anime'),
+    ('sports', 'Football', '/sports'),
     ('new', 'New & Popular', '/?view=new-popular'),
     ('top', 'Top 500', '/top'),
 ] %}

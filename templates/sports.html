@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#080808">
+    <title>Football - HOME FLIX</title>
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/css/index.css?v={{ asset_version }}">
+    <link rel="stylesheet" href="/css/sports.css?v={{ asset_version }}">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/theme.css?v={{ asset_version }}">
+</head>
+<body class="sports-body">
+    {% with active='sports' %}{% include '_subpage_nav.html' %}{% endwith %}
+
+    <main class="sports-page" data-section="{{ sports_section or 'sports' }}"
+          data-match-id="{{ initial_match_id or '' }}">
+        <header class="sports-header">
+            <p class="sports-eyebrow">HOME FLIX · FOOTBALL</p>
+            <h1 class="sports-title">Football</h1>
+            <p class="sports-intro">Fixtures, scores and official football video destinations.</p>
+            <nav class="sports-tabs" aria-label="Football sections">
+                <a href="/sports" class="{% if sports_section == 'sports' %}active{% endif %}">Overview</a>
+                <a href="/sports/live" class="{% if sports_section == 'live' %}active{% endif %}">Live</a>
+                <a href="/sports/competitions" class="{% if sports_section == 'competitions' %}active{% endif %}">Competitions</a>
+            </nav>
+        </header>
+
+        <p class="sports-status" id="sportsStatus" role="status" aria-live="polite">Loading football data…</p>
+
+        <section class="sports-section" id="liveSection">
+            <div class="sports-section-heading">
+                <div>
+                    <p class="sports-eyebrow">LIVE NOW</p>
+                    <h2>Live matches</h2>
+                </div>
+                <span class="sports-data-note">Scores, not streams</span>
+            </div>
+            <div class="sports-match-grid" id="liveMatches"></div>
+            <p class="sports-empty" id="liveEmpty" hidden>No live fixtures are currently available from the configured data provider.</p>
+        </section>
+
+        <section class="sports-section" id="upcomingSection">
+            <div class="sports-section-heading">
+                <div>
+                    <p class="sports-eyebrow">NEXT 7 DAYS</p>
+                    <h2>Upcoming matches</h2>
+                </div>
+            </div>
+            <div class="sports-match-grid" id="upcomingMatches"></div>
+            <p class="sports-empty" id="upcomingEmpty" hidden>No upcoming fixtures are currently available.</p>
+        </section>
+
+        <section class="sports-section" id="recentSection">
+            <div class="sports-section-heading">
+                <div>
+                    <p class="sports-eyebrow">RECENT RESULTS</p>
+                    <h2>Recent matches</h2>
+                </div>
+            </div>
+            <div class="sports-match-grid" id="recentMatches"></div>
+            <p class="sports-empty" id="recentEmpty" hidden>No recent results are currently available.</p>
+        </section>
+
+        <section class="sports-section" id="competitionsSection">
+            <div class="sports-section-heading">
+                <div>
+                    <p class="sports-eyebrow">BROWSE</p>
+                    <h2>Competitions</h2>
+                </div>
+            </div>
+            <div class="sports-competition-grid" id="competitions"></div>
+            <p class="sports-empty" id="competitionsEmpty" hidden>Competition data needs a football-data.org API key.</p>
+        </section>
+
+        <section class="sports-section" id="matchDetailSection" hidden>
+            <div class="sports-section-heading">
+                <div>
+                    <p class="sports-eyebrow">MATCH INFORMATION</p>
+                    <h2 id="matchDetailTitle">Match</h2>
+                </div>
+            </div>
+            <div class="sports-match-detail" id="matchDetail"></div>
+        </section>
+
+        <section class="sports-section" id="videoSection">
+            <div class="sports-section-heading">
+                <div>
+                    <p class="sports-eyebrow">VIDEO HIGHLIGHTS</p>
+                    <h2>ScoreBat highlights</h2>
+                </div>
+                <span class="sports-data-note">Historical videos · not live streams</span>
+            </div>
+            <p class="sports-section-copy">The free ScoreBat feed contains older match videos. These highlights are never presented as live broadcasts.</p>
+            <div class="sports-video-grid" id="scorebatVideos"></div>
+            <div class="sports-player" id="scorebatPlayer" hidden>
+                <div class="sports-player-heading">
+                    <h3 id="scorebatPlayerTitle"></h3>
+                    <button type="button" class="sports-close-player" id="closeScorebatPlayer">Close</button>
+                </div>
+                <div class="sports-player-frame">
+                    <iframe id="scorebatFrame" title="ScoreBat football highlight"
+                            allow="autoplay; fullscreen; picture-in-picture"
+                            allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+                </div>
+                <p class="sports-player-status" id="scorebatPlayerStatus" role="status">Loading official ScoreBat player…</p>
+                <p class="sports-attribution">Video provided by <a href="https://www.scorebat.com/" target="_blank" rel="noopener noreferrer">ScoreBat</a>.</p>
+                <p class="sports-player-error" id="scorebatError" hidden>The provider video could not be loaded. <a id="scorebatFallbackLink" target="_blank" rel="noopener noreferrer">Open it on ScoreBat</a>.</p>
+            </div>
+            <p class="sports-empty" id="videosEmpty" hidden>No ScoreBat videos are available right now.</p>
+        </section>
+
+        <section class="sports-section sports-providers" id="providersSection">
+            <div class="sports-section-heading">
+                <div>
+                    <p class="sports-eyebrow">WATCH OFFICIALLY</p>
+                    <h2>Official viewing destinations</h2>
+                </div>
+            </div>
+            <p class="sports-section-copy">Broadcast rights vary by match and country. HomeFlix does not embed these platforms or claim a match is available there; check each official schedule.</p>
+            <div class="sports-provider-grid" id="officialProviders"></div>
+        </section>
+    </main>
+
+    <script src="/static/js/netflix.js?v={{ asset_version }}"></script>
+    <script src="/static/js/navigation.js?v={{ asset_version }}"></script>
+    <script src="/static/js/ui-components.js?v={{ asset_version }}"></script>
+    <script src="/static/js/sports.js?v={{ asset_version }}"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            if (typeof initializeSearch === 'function') initializeSearch();
+        });
+    </script>
+</body>
+</html>

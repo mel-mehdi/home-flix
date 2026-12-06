@@ -23,6 +23,14 @@ from emnex_api import EmnexAnimeClient, EmnexAnimeError
 from anime_metadata import AnimeMetadataClient, AnimeMetadataError
 import source_health
 import arabic_subtitles
+from football_providers import FootballProviderError
+from football_service import (
+    football_fixtures_service,
+    match_availability_service,
+    live_score_service,
+    sports_provider_registry,
+    video_provider_service,
+)
 from functools import lru_cache
 from typing import List, Dict, Any, Optional
 from urllib.parse import urlparse, quote, urlencode
@@ -931,6 +939,82 @@ def anime():
     except Exception as e:
         logger.error(f"Error in anime: {e}")
         return f"Error loading the anime page: {e}", 500
+
+
+@app.route('/sports')
+@app.route('/sports/live')
+@app.route('/sports/competitions')
+def sports():
+    """Football and official football video destinations; no stream is implied by a fixture."""
+    return render_template('sports.html', sports_section=request.path.rsplit('/', 1)[-1])
+
+
+@app.route('/sports/match/<path:match_id>')
+def sports_match(match_id):
+    """Match detail view; provider data is fetched asynchronously by the sports page."""
+    return render_template('sports.html', sports_section='match', initial_match_id=match_id)
+
+
+@app.route('/api/sports/provider-registry')
+def api_sports_provider_registry():
+    return {'providers': sports_provider_registry()}
+
+
+@app.route('/api/sports/competitions')
+def api_sports_competitions():
+    try:
+        return {'competitions': football_fixtures_service.competitions()}
+    except FootballProviderError as exc:
+        return {'error': str(exc)}, exc.status_code
+
+
+@app.route('/api/sports/matches')
+def api_sports_matches():
+    window = request.args.get('window', 'upcoming')
+    try:
+        matches = football_fixtures_service.matches(window)
+        return {'window': window, 'matches': matches}
+    except FootballProviderError as exc:
+        return {'error': str(exc)}, exc.status_code
+
+
+@app.route('/api/sports/live')
+def api_sports_live():
+    try:
+        return {'matches': live_score_service.live_matches()}
+    except FootballProviderError as exc:
+        return {'error': str(exc)}, exc.status_code
+
+
+@app.route('/api/sports/videos')
+def api_sports_videos():
+    try:
+        return {
+            'videos': video_provider_service.videos(),
+            'provider': 'scorebat',
+            'contentType': 'historical_highlights',
+            'isLive': False,
+        }
+    except FootballProviderError as exc:
+        return {'error': str(exc)}, exc.status_code
+
+
+@app.route('/api/sports/matches/<path:match_id>')
+def api_sports_match(match_id):
+    try:
+        match = football_fixtures_service.match(match_id)
+        match['playback'] = match_availability_service.availability(match)
+        return match
+    except FootballProviderError as exc:
+        return {'error': str(exc)}, exc.status_code
+
+
+@app.route('/api/sports/standings/<path:competition_id>')
+def api_sports_standings(competition_id):
+    try:
+        return football_fixtures_service.standings(competition_id)
+    except FootballProviderError as exc:
+        return {'error': str(exc)}, exc.status_code
 
 
 @app.route('/api/anime/browse')
