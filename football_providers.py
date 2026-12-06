@@ -1,7 +1,7 @@
 """Adapters for football data and officially published video destinations."""
 import hashlib
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
@@ -65,6 +65,8 @@ class _EmbedParser(HTMLParser):
 class FootballDataService:
     """Cached football-data.org client; its API key is only sent server-side."""
 
+    MAX_MATCH_RANGE_DAYS = 10
+
     def _get(self, path: str, params: Optional[Dict[str, Any]] = None,
              cache_seconds: int = 300) -> Dict[str, Any]:
         if not api_config.FOOTBALL_DATA_API_KEY:
@@ -108,10 +110,38 @@ class FootballDataService:
         return self._get('competitions', cache_seconds=21600).get('competitions') or []
 
     def matches(self, date_from: str, date_to: str, status: Optional[str] = None) -> List[Dict[str, Any]]:
-        params = {'dateFrom': date_from, 'dateTo': date_to}
-        if status:
-            params['status'] = status
-        return self._get('matches', params, cache_seconds=120).get('matches') or []
+        try:
+            range_start = datetime.strptime(date_from, '%Y-%m-%d').date()
+            range_end = datetime.strptime(date_to, '%Y-%m-%d').date()
+        except ValueError as exc:
+            raise FootballProviderError('Invalid match date range', 400) from exc
+        if range_end <= range_start:
+            raise FootballProviderError('dateTo must be after dateFrom', 400)
+
+        matches = []
+        chunk_start = range_start
+        while chunk_start < range_end:
+            chunk_end = min(
+                chunk_start + timedelta(days=self.MAX_MATCH_RANGE_DAYS),
+                range_end,
+            )
+            params = {
+                'dateFrom': chunk_start.isoformat(),
+                'dateTo': chunk_end.isoformat(),
+            }
+            if status:
+                params['status'] = status
+            matches.extend(self._get('matches', params, cache_seconds=120).get('matches') or [])
+            chunk_start = chunk_end
+
+        unique_matches = {}
+        for match in matches:
+            match_id = match.get('id')
+            if match_id is None:
+                unique_matches[f'no-id:{len(unique_matches)}'] = match
+            else:
+                unique_matches[match_id] = match
+        return list(unique_matches.values())
 
     def match(self, match_id: int) -> Dict[str, Any]:
         return self._get(f'matches/{match_id}', cache_seconds=300).get('match') or {}

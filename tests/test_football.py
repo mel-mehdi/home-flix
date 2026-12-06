@@ -50,19 +50,29 @@ class FootballNormalizationTests(unittest.TestCase):
 
     def test_football_data_fixtures_are_cached(self):
         cache_manager.clear('football_data')
-        response = Mock()
-        response.status_code = 200
-        response.raise_for_status.return_value = None
-        response.json.return_value = {'matches': [{'id': 42}]}
+        responses = []
+        for match_id in (42, 43):
+            response = Mock()
+            response.status_code = 200
+            response.raise_for_status.return_value = None
+            response.json.return_value = {'matches': [{'id': match_id}]}
+            responses.append(response)
         with patch.object(api_config, 'FOOTBALL_DATA_API_KEY', 'test-key'):
-            with patch.object(football_providers.requests, 'get', return_value=response) as request:
+            with patch.object(football_providers.requests, 'get', side_effect=responses) as request:
                 service = FootballDataService()
                 first = service.matches('2026-12-01', '2026-12-14')
                 second = service.matches('2026-12-01', '2026-12-14')
 
-        self.assertEqual(first, [{'id': 42}])
+        self.assertEqual(first, [{'id': 42}, {'id': 43}])
         self.assertEqual(second, first)
-        request.assert_called_once()
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(
+            [call.kwargs['params'] for call in request.call_args_list],
+            [
+                {'dateFrom': '2026-12-01', 'dateTo': '2026-12-11'},
+                {'dateFrom': '2026-12-11', 'dateTo': '2026-12-14'},
+            ],
+        )
 
     def test_fixture_windows_share_one_provider_query_shape(self):
         provider = Mock()

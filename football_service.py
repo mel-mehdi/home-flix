@@ -279,7 +279,7 @@ class FootballFixturesService:
         if window not in ('live', 'upcoming', 'recent', 'week'):
             raise FootballProviderError('window must be live, upcoming, recent, or week', 400)
         today = datetime.now(timezone.utc).date()
-        # All three dashboard panels share this exact cache key and one API call.
+        # All dashboard panels share the same date window and provider cache entries.
         return today - timedelta(days=7), today + timedelta(days=7)
 
 

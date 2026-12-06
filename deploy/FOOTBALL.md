@@ -75,7 +75,8 @@ players or claim match-level availability.
 ## Caching and failures
 
 - Competitions and standings are cached for six hours.
-- Fixtures are cached for two minutes; match details for five minutes.
+- Fixtures are cached for two minutes; match details for five minutes. Date windows
+  longer than football-data.org's 10-day limit are split into non-overlapping chunks.
 - ScoreBat's free feed is cached for six hours.
 - API-Football results are cached for 30 minutes and additionally use the shared daily
   request budget.
