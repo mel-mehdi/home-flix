@@ -239,6 +239,19 @@
         document.getElementById('videosEmpty').hidden = Boolean(items && items.length);
     }
 
+    function renderVideosUnavailable(error) {
+        const empty = document.getElementById('videosEmpty');
+        const message = document.createElement('span');
+        message.textContent = `ScoreBat's historical highlights feed is unavailable: ${error.message}. `;
+        const link = document.createElement('a');
+        link.href = 'https://www.scorebat.com/';
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = 'Visit ScoreBat';
+        empty.replaceChildren(message, link);
+        empty.hidden = false;
+    }
+
     function openVideo(video, url) {
         const player = document.getElementById('scorebatPlayer');
         const frame = document.getElementById('scorebatFrame');
@@ -376,11 +389,19 @@
 
     async function load() {
         applySectionVisibility();
+        let scoreBatUnavailable = false;
         const tasks = [
             getJson('/api/sports/provider-registry').then(data => renderProviders(data.providers)),
         ];
         if (section === 'sports') {
-            tasks.push(getJson('/api/sports/videos').then(data => renderVideos(data.videos)));
+            tasks.push(
+                getJson('/api/sports/videos')
+                    .then(data => renderVideos(data.videos))
+                    .catch(error => {
+                        scoreBatUnavailable = true;
+                        renderVideosUnavailable(error);
+                    }),
+            );
         }
         if (section !== 'live' && section !== 'competitions' && section !== 'match') {
             tasks.push(
@@ -403,6 +424,8 @@
         const failures = results.filter(result => result.status === 'rejected');
         if (failures.length) {
             setStatus('Some football data is unavailable. Configure FOOTBALL_DATA_API_KEY for fixtures and competitions; official video destinations remain available.', true);
+        } else if (scoreBatUnavailable) {
+            setStatus('Football data loaded, but ScoreBat highlights are unavailable right now.', true);
         } else {
             setStatus('Football data updated. Live scores do not mean a live video stream is available.', false);
         }

@@ -164,6 +164,17 @@ class FootballNormalizationTests(unittest.TestCase):
         )
         self.assertEqual(videos[0]['url'], 'https://www.scorebat.com/historic-match/')
 
+    def test_scorebat_upstream_denial_is_reported_as_gateway_failure(self):
+        cache_manager.clear('scorebat')
+        response = Mock(status_code=403)
+        response.raise_for_status.side_effect = football_providers.requests.HTTPError(response=response)
+        with patch.object(football_providers.requests, 'get', return_value=response):
+            with self.assertRaises(FootballProviderError) as error:
+                ScoreBatProvider().feed()
+
+        self.assertEqual(error.exception.status_code, 502)
+        self.assertIn('upstream HTTP 403', str(error.exception))
+
     def test_unavailable_match_playback_has_official_links_only(self):
         availability = MatchAvailabilityService().availability({'status': 'LIVE'})
 

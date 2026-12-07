@@ -162,8 +162,10 @@ class ScoreBatProvider:
             response.raise_for_status()
             payload = response.json()
         except requests.RequestException as exc:
-            logger.warning('ScoreBat free feed request failed (%s)', exc.__class__.__name__)
-            raise FootballProviderError('ScoreBat video feed is unavailable') from exc
+            status_code = exc.response.status_code if exc.response is not None else None
+            logger.warning('ScoreBat free feed request failed (upstream HTTP %s)', status_code or 'network error')
+            detail = f' (upstream HTTP {status_code})' if status_code else ''
+            raise FootballProviderError(f'ScoreBat video feed is unavailable{detail}') from exc
         except ValueError as exc:
             raise FootballProviderError('ScoreBat returned invalid JSON') from exc
 

@@ -84,6 +84,8 @@ players or claim match-level availability.
   football-data.org are retried once; rate-limit responses are not retried.
 - Missing credentials and upstream errors are returned explicitly from API routes and
   shown as an unavailable-data state rather than preventing HomeFlix startup.
+- ScoreBat upstream HTTP failures remain gateway errors, include the upstream status,
+  and show an official ScoreBat link in the page rather than an empty success state.
 
 ## Free live video
 
@@ -94,8 +96,8 @@ FIFA+ and SNRT are also external destinations only until their match availabilit
 embedding permissions can be verified. ScoreBat's free feed is historical highlights,
 not live video.
 
-The provider adapters and route behavior are covered with mocked tests. The ScoreBat
-documentation/feed endpoints returned an access-denied response to the integration
-environment, so feed availability and actual embed playback still need confirmation
-from a normal deployment network. API-backed fixtures likewise require a valid
-football-data.org key before live upstream verification.
+The provider adapters and route behavior are covered with mocked tests. The official
+ScoreBat free-feed endpoint returned HTTP 403 to the integration environment; HomeFlix
+does not bypass that denial and links users to ScoreBat directly when the feed is
+unavailable. API-backed fixtures likewise require a valid football-data.org key before
+live upstream verification.
