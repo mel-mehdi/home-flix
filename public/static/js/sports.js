@@ -37,6 +37,33 @@
         }).format(date);
     }
 
+    // Team crests and competition emblems: only https images, hidden if they fail to load
+    function createLogo(url, className) {
+        if (typeof url !== 'string' || !url.startsWith('https://')) return null;
+        const image = document.createElement('img');
+        image.className = className;
+        image.src = url;
+        image.alt = '';
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        image.referrerPolicy = 'no-referrer';
+        image.addEventListener('error', () => image.remove());
+        return image;
+    }
+
+    function createTeam(team, fallback, side) {
+        const node = document.createElement('span');
+        node.className = `sports-match-team is-${side}`;
+        const name = document.createElement('span');
+        name.className = 'sports-match-team-name';
+        name.textContent = escapeText(team && (team.shortName || team.name)) || fallback;
+        if (team && team.name) node.title = team.name;
+        const crest = createLogo(team && team.crest, 'sports-crest');
+        if (crest) node.append(crest);
+        node.append(name);
+        return node;
+    }
+
     function createMatchCard(match) {
         const article = document.createElement('article');
         article.className = 'sports-match-card';
@@ -45,7 +72,9 @@
         topline.className = 'sports-match-topline';
         const competition = document.createElement('span');
         competition.className = 'sports-match-competition';
-        competition.textContent = escapeText(match.competition && match.competition.name) || 'Competition';
+        const emblem = createLogo(match.competition && match.competition.emblem, 'sports-emblem');
+        if (emblem) competition.append(emblem);
+        competition.append(escapeText(match.competition && match.competition.name) || 'Competition');
         const matchStatus = document.createElement('span');
         matchStatus.className = 'sports-match-status';
         matchStatus.textContent = match.status === 'LIVE' ? 'LIVE' :
@@ -55,16 +84,12 @@
 
         const teams = document.createElement('div');
         teams.className = 'sports-match-teams';
-        const home = document.createElement('span');
-        home.className = 'sports-match-team';
-        home.textContent = escapeText(match.homeTeam && match.homeTeam.name) || 'Home';
+        const home = createTeam(match.homeTeam, 'Home', 'home');
         const score = document.createElement('span');
         score.className = 'sports-match-score';
         score.textContent = match.score && Number.isInteger(match.score.home) &&
             Number.isInteger(match.score.away) ? `${match.score.home} – ${match.score.away}` : 'vs';
-        const away = document.createElement('span');
-        away.className = 'sports-match-team';
-        away.textContent = escapeText(match.awayTeam && match.awayTeam.name) || 'Away';
+        const away = createTeam(match.awayTeam, 'Away', 'away');
         teams.append(home, score, away);
 
         const bottom = document.createElement('div');
@@ -105,7 +130,10 @@
             const card = document.createElement('article');
             card.className = 'sports-competition-card';
             const name = document.createElement('h3');
-            name.textContent = escapeText(competition.name) || 'Competition';
+            name.className = 'sports-competition-name';
+            const emblem = createLogo(competition.emblem, 'sports-emblem is-large');
+            if (emblem) name.append(emblem);
+            name.append(escapeText(competition.name) || 'Competition');
             const info = document.createElement('p');
             const areaName = competition.area && competition.area.name;
             info.textContent = [areaName, competition.plan, competition.currentSeason && competition.currentSeason.startDate]
@@ -145,17 +173,32 @@
             return;
         }
         const table = document.createElement('table');
+        const head = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        ['#', 'Team', 'P', 'Pts'].forEach(label => {
+            const th = document.createElement('th');
+            th.textContent = label;
+            headRow.append(th);
+        });
+        head.append(headRow);
         const body = document.createElement('tbody');
         rows.forEach(row => {
             const tr = document.createElement('tr');
-            [row.position, row.team && row.team.name, row.playedGames, row.points].forEach(value => {
+            [row.position, null, row.playedGames, row.points].forEach((value, index) => {
                 const td = document.createElement('td');
-                td.textContent = value == null ? '' : String(value);
+                if (index === 1) {
+                    td.className = 'sports-standings-team';
+                    const crest = createLogo(row.team && row.team.crest, 'sports-crest');
+                    if (crest) td.append(crest);
+                    td.append(escapeText(row.team && (row.team.shortName || row.team.name)));
+                } else {
+                    td.textContent = value == null ? '' : String(value);
+                }
                 tr.append(td);
             });
             body.append(tr);
         });
-        table.append(body);
+        table.append(head, body);
         container.replaceChildren(table);
     }
 
@@ -421,6 +464,13 @@
             tasks.push(getJson('/api/sports/competitions').then(data => renderCompetitions(data.competitions)));
         }
         const results = await Promise.allSettled(tasks);
+        // A section whose request failed would otherwise show only its heading
+        [['liveMatches', 'liveEmpty'], ['upcomingMatches', 'upcomingEmpty'],
+         ['recentMatches', 'recentEmpty'], ['competitions', 'competitionsEmpty']].forEach(([gridId, emptyId]) => {
+            const grid = document.getElementById(gridId);
+            const empty = document.getElementById(emptyId);
+            if (grid && empty && !grid.children.length) empty.hidden = false;
+        });
         const failures = results.filter(result => result.status === 'rejected');
         if (failures.length) {
             setStatus('Some football data is unavailable. Configure FOOTBALL_DATA_API_KEY for fixtures and competitions; official video destinations remain available.', true);
