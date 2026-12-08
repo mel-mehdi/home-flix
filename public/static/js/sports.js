@@ -436,7 +436,8 @@
         const tasks = [
             getJson('/api/sports/provider-registry').then(data => renderProviders(data.providers)),
         ];
-        if (section === 'sports') {
+        // ScoreBat is off unless SCOREBAT_ENABLED=true (its free feed now needs a token)
+        if (section === 'sports' && page.dataset.scorebat === 'on') {
             tasks.push(
                 getJson('/api/sports/videos')
                     .then(data => renderVideos(data.videos))
@@ -482,7 +483,8 @@
         if (initialMatchId) await renderMatchDetail(initialMatchId);
     }
 
-    document.getElementById('closeScorebatPlayer').addEventListener('click', function () {
+    const closePlayerButton = document.getElementById('closeScorebatPlayer');
+    if (closePlayerButton) closePlayerButton.addEventListener('click', function () {
         if (iframeTimer) window.clearTimeout(iframeTimer);
         iframeTimer = null;
         activeVideoId = null;

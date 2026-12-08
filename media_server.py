@@ -950,13 +950,15 @@ def anime():
 @app.route('/sports/competitions')
 def sports():
     """Football and official football video destinations; no stream is implied by a fixture."""
-    return render_template('sports.html', sports_section=request.path.rsplit('/', 1)[-1])
+    return render_template('sports.html', sports_section=request.path.rsplit('/', 1)[-1],
+                           scorebat_enabled=api_config.SCOREBAT_ENABLED)
 
 
 @app.route('/sports/match/<path:match_id>')
 def sports_match(match_id):
     """Match detail view; provider data is fetched asynchronously by the sports page."""
-    return render_template('sports.html', sports_section='match', initial_match_id=match_id)
+    return render_template('sports.html', sports_section='match', initial_match_id=match_id,
+                           scorebat_enabled=api_config.SCOREBAT_ENABLED)
 
 
 @app.route('/api/sports/provider-registry')
@@ -992,6 +994,8 @@ def api_sports_live():
 
 @app.route('/api/sports/videos')
 def api_sports_videos():
+    if not api_config.SCOREBAT_ENABLED:
+        return {'error': 'ScoreBat highlights are turned off (SCOREBAT_ENABLED=false).'}, 404
     try:
         return {
             'videos': video_provider_service.videos(),

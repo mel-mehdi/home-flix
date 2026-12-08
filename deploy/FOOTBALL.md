@@ -28,6 +28,9 @@ UTC day across workers sharing the same SQLite/PostgreSQL database. The quota ta
 created by the existing `init_db()` call; no manual migration is required. If quota
 tracking is unavailable, the provider fails closed and makes no upstream request.
 
+ScoreBat is off by default (`SCOREBAT_ENABLED=false`): since 2026, its free-feed URL
+answers HTTP 403 unless a ScoreBat developer-plan token is sent, so the highlights section
+is hidden and `/api/sports/videos` returns 404. When enabled, the feed URL below is used.
 ScoreBat's documented public free-feed URL is used without a token. The free feed is
 historical content (at least seven days old), not a live-stream source. HomeFlix only
 loads returned HTTPS ScoreBat iframe URLs from the official host; if an item has no safe

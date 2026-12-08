@@ -388,8 +388,9 @@ def provider_registry() -> List[Dict[str, Any]]:
             'embeddingPermission': 'official_embed_only',
             'attributionRequirements': 'Link to ScoreBat and retain provider attribution.',
             'termsUrl': 'https://www.scorebat.com/video-api/docs/',
-            'enabled': True,
-            'reason': 'Free-feed content is historical and is not live streaming.',
+            'enabled': api_config.SCOREBAT_ENABLED,
+            'reason': ('Free-feed content is historical and is not live streaming.' if api_config.SCOREBAT_ENABLED
+                       else 'Off: the free feed now requires a ScoreBat developer-plan token (SCOREBAT_ENABLED=false).'),
         },
         {
             'id': FIFAProvider.id,

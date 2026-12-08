@@ -48,6 +48,9 @@ class APIConfig:
     FOOTBALL_DATA_API_KEY: str = os.getenv('FOOTBALL_DATA_API_KEY', '')
     API_FOOTBALL_KEY: str = os.getenv('API_FOOTBALL_KEY', '')
     API_FOOTBALL_ENABLED: bool = os.getenv('API_FOOTBALL_ENABLED', 'false').lower() == 'true'
+    # ScoreBat's free feed now refuses requests without a developer-plan token (HTTP 403),
+    # so the highlights section stays off unless this is set to true
+    SCOREBAT_ENABLED: bool = os.getenv('SCOREBAT_ENABLED', 'false').lower() == 'true'
 
     # Request timeout in seconds
     REQUEST_TIMEOUT: int = 10
