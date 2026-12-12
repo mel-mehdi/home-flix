@@ -439,6 +439,15 @@ class FootballDataService:
         return self._get(f'competitions/{competition_id}/standings', cache_seconds=self.STANDINGS_TTL,
                          max_stale=86400)
 
+    def competition_matches(self, competition_id: int, status: str) -> List[Dict[str, Any]]:
+        """The season's matches of one competition with these statuses (e.g. 'SCHEDULED,TIMED')."""
+        return self._get(f'competitions/{competition_id}/matches', {'status': status},
+                         cache_seconds=self.MATCHES_TTL).get('matches') or []
+
+    def scorers(self, competition_id: int, limit: int = 10) -> Dict[str, Any]:
+        return self._get(f'competitions/{competition_id}/scorers', {'limit': limit},
+                         cache_seconds=self.STANDINGS_TTL, max_stale=86400)
+
 
 class ScoreBatProvider:
     """ScoreBat's public free feed; videos are highlights, never live broadcasts."""

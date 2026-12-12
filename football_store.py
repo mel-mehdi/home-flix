@@ -274,6 +274,17 @@ class FootballStore:
 
         return self._run('read teams', work, [])
 
+    def team_counts(self) -> Dict[str, int]:
+        """{'football-data:2021': 20, ...}: how many teams each saved competition lists."""
+        from sqlalchemy import func
+
+        def work(session) -> Dict[str, int]:
+            rows = (session.query(FootballCompetitionTeam.competition_id, func.count(FootballCompetitionTeam.team_id))
+                    .group_by(FootballCompetitionTeam.competition_id).all())
+            return {competition_id: count for competition_id, count in rows}
+
+        return self._run('count teams', work, {})
+
     # -- sync log -----------------------------------------------------------
 
     def log_sync(self, provider: str, dataset: str, status: str, items: int = 0,

@@ -19,7 +19,11 @@
     async function getJson(url) {
         const response = await fetch(url, { credentials: 'same-origin' });
         const payload = await response.json();
-        if (!response.ok) throw new Error(payload.error || 'Football data is unavailable.');
+        if (!response.ok) {
+            const error = new Error(payload.error || 'Football data is unavailable.');
+            error.status = response.status;
+            throw error;
+        }
         return payload;
     }
 
@@ -406,83 +410,522 @@
         start();
     }
 
-    function renderCompetitions(items) {
-        const container = document.getElementById('competitions');
-        container.replaceChildren();
-        (items || []).forEach(competition => {
-            const card = document.createElement('article');
-            card.className = 'sports-competition-card';
-            const name = document.createElement('h3');
-            name.className = 'sports-competition-name';
-            const emblem = createLogo(competition.emblem, 'sports-emblem is-large');
-            if (emblem) name.append(emblem);
-            name.append(escapeText(competition.name) || 'Competition');
-            const info = document.createElement('p');
-            const areaName = competition.area && competition.area.name;
-            info.textContent = [areaName, competition.plan, competition.currentSeason && competition.currentSeason.startDate]
-                .filter(Boolean).join(' · ');
-            const toggle = document.createElement('button');
-            toggle.type = 'button';
-            toggle.className = 'sports-standings-toggle';
-            toggle.textContent = 'Load standings';
-            const standings = document.createElement('div');
-            standings.className = 'sports-standings';
-            toggle.addEventListener('click', async function () {
-                if (!competition.id) return;
-                toggle.disabled = true;
-                toggle.textContent = 'Loading…';
-                try {
-                    const payload = await getJson(`/api/sports/standings/${encodeURIComponent(competition.id)}`);
-                    renderStandings(standings, payload);
-                    toggle.hidden = true;
-                } catch (error) {
-                    standings.textContent = error.message;
-                    toggle.disabled = false;
-                    toggle.textContent = 'Retry standings';
-                }
-            });
-            card.append(name, info, toggle, standings);
-            container.append(card);
-        });
-        document.getElementById('competitionsEmpty').hidden = Boolean(items && items.length);
+    // ---------- Competitions ----------
+
+    const competitionState = { items: [], type: 'all', query: '', current: null, tab: 'standings', cache: new Map() };
+    // Names people search for that differ from the provider's (search only; cards keep the provider's name)
+    const COMPETITION_ALIASES = {
+        PD: 'la liga laliga', BSA: 'brasileirao brasileirão', CL: 'ucl', ELC: 'efl',
+        PPL: 'liga portugal', EC: 'euro', WC: 'mondial', BL1: 'german', SA: 'italy calcio',
+    };
+
+    function seasonLabel(season) {
+        if (!season || !season.startDate) return null;
+        const start = Number(String(season.startDate).slice(0, 4));
+        const end = Number(String(season.endDate || season.startDate).slice(0, 4));
+        if (!start) return null;
+        return end && end !== start ? `${start}/${String(end).slice(-2)}` : String(start);
     }
 
-    function renderStandings(container, payload) {
-        const tables = Array.isArray(payload.standings) ? payload.standings : [];
-        const total = tables.find(table => table.type === 'TOTAL') || tables[0];
-        const rows = total && Array.isArray(total.table) ? total.table : [];
-        if (!rows.length) {
-            container.textContent = 'No standings are available for this competition.';
-            return;
+    function seasonEnded(season) {
+        if (!season || !season.endDate) return false;
+        const end = new Date(`${season.endDate}T23:59:59Z`);
+        return !Number.isNaN(end.getTime()) && end < new Date();
+    }
+
+    function competitionTypeLabel(type) {
+        return type === 'CUP' ? 'Cup' : type === 'LEAGUE' ? 'League' : type === 'PLAYOFFS' ? 'Play-offs' : null;
+    }
+
+    // White tile behind the emblem: many emblems are dark and vanish on the black theme
+    function createEmblemTile(url, className) {
+        const tile = document.createElement('span');
+        tile.className = className;
+        tile.setAttribute('aria-hidden', 'true');
+        const image = createLogo(url, '');
+        if (image) {
+            image.addEventListener('error', () => tile.classList.add('is-empty'));
+            tile.append(image);
+        } else {
+            tile.classList.add('is-empty');
         }
-        const table = document.createElement('table');
-        const head = document.createElement('thead');
-        const headRow = document.createElement('tr');
-        ['#', 'Team', 'P', 'Pts'].forEach(label => {
-            const th = document.createElement('th');
-            th.textContent = label;
-            headRow.append(th);
+        return tile;
+    }
+
+    function showCompetitionSkeletons() {
+        const container = document.getElementById('competitions');
+        container.replaceChildren(...Array.from({ length: 8 }, () => {
+            const card = document.createElement('div');
+            card.className = 'sports-competition-card is-skeleton';
+            card.setAttribute('aria-hidden', 'true');
+            card.innerHTML = '<span class="sports-cc-emblem"></span><span class="sports-skeleton-line"></span>' +
+                '<span class="sports-skeleton-line is-short"></span>';
+            return card;
+        }));
+        container.setAttribute('aria-busy', 'true');
+    }
+
+    function renderCompetitions(items) {
+        competitionState.items = Array.isArray(items) ? items : [];
+        const container = document.getElementById('competitions');
+        container.removeAttribute('aria-busy');
+        container.replaceChildren(...competitionState.items.map(createCompetitionCard));
+        document.getElementById('competitionsEmpty').hidden = competitionState.items.length > 0;
+        filterCompetitions();
+        const wanted = /^#competition-(.+)$/.exec(window.location.hash);
+        if (wanted) {
+            const match = competitionState.items.find(item => String(item.id) === decodeURIComponent(wanted[1]));
+            if (match) openCompetition(match, 'standings');
+        }
+    }
+
+    function renderCompetitionsUnavailable(error) {
+        const container = document.getElementById('competitions');
+        container.removeAttribute('aria-busy');
+        container.replaceChildren();
+        const empty = document.getElementById('competitionsEmpty');
+        empty.textContent = error && error.message ? error.message : 'Competition data is unavailable right now.';
+        empty.hidden = false;
+    }
+
+    function createCompetitionCard(competition) {
+        const card = document.createElement('article');
+        card.className = 'sports-competition-card';
+        card.dataset.type = competition.type || '';
+        card.dataset.search = [competition.name, competition.code, competition.area && competition.area.name,
+            COMPETITION_ALIASES[competition.code]].filter(Boolean).join(' ').toLowerCase();
+
+        const top = document.createElement('div');
+        top.className = 'sports-cc-top';
+        const title = document.createElement('div');
+        title.className = 'sports-cc-title';
+        const name = document.createElement('h3');
+        name.textContent = escapeText(competition.name) || 'Competition';
+        const area = document.createElement('p');
+        area.className = 'sports-cc-area';
+        const flag = competition.area && createLogo(competition.area.flag, 'sports-cc-flag');
+        if (flag) area.append(flag);
+        area.append(escapeText(competition.area && competition.area.name) || 'International');
+        title.append(name, area);
+        top.append(createEmblemTile(competition.emblem, 'sports-cc-emblem'), title);
+
+        const facts = document.createElement('ul');
+        facts.className = 'sports-cc-facts';
+        const season = competition.currentSeason || {};
+        const ended = seasonEnded(season);
+        [
+            competitionTypeLabel(competition.type),
+            seasonLabel(season) && `Season ${seasonLabel(season)}`,
+            Number.isInteger(competition.teamCount) ? `${competition.teamCount} teams` : null,
+            !ended && Number.isInteger(season.currentMatchday) && competition.type === 'LEAGUE'
+                ? `Matchday ${season.currentMatchday}` : null,
+        ].filter(Boolean).forEach(text => {
+            const item = document.createElement('li');
+            item.textContent = text;
+            facts.append(item);
         });
-        head.append(headRow);
-        const body = document.createElement('tbody');
-        rows.forEach(row => {
-            const tr = document.createElement('tr');
-            [row.position, null, row.playedGames, row.points].forEach((value, index) => {
-                const td = document.createElement('td');
-                if (index === 1) {
-                    td.className = 'sports-standings-team';
-                    const crest = createLogo(row.team && row.team.crest, 'sports-crest');
-                    if (crest) td.append(crest);
-                    td.append(escapeText(row.team && (row.team.shortName || row.team.name)));
-                } else {
-                    td.textContent = value == null ? '' : String(value);
-                }
-                tr.append(td);
+        if (ended) {
+            const item = document.createElement('li');
+            item.className = 'is-muted';
+            item.textContent = 'Season ended';
+            facts.append(item);
+        }
+
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.className = 'sports-cc-button';
+        action.textContent = 'View standings';
+        action.setAttribute('aria-label', `View ${escapeText(competition.name) || 'competition'} standings`);
+        action.addEventListener('click', event => {
+            event.stopPropagation();
+            openCompetition(competition, 'standings');
+        });
+        // The whole card opens it too; the button is the keyboard and screen-reader target
+        card.addEventListener('click', () => openCompetition(competition, 'standings'));
+
+        card.append(top, facts, action);
+        return card;
+    }
+
+    function filterCompetitions() {
+        const cards = Array.from(document.querySelectorAll('#competitions .sports-competition-card:not(.is-skeleton)'));
+        let shown = 0;
+        cards.forEach(card => {
+            const visible = (competitionState.type === 'all' || card.dataset.type === competitionState.type) &&
+                (!competitionState.query || card.dataset.search.includes(competitionState.query));
+            card.hidden = !visible;
+            if (visible) shown += 1;
+        });
+        document.getElementById('competitionsNoMatch').hidden = !cards.length || shown > 0;
+    }
+
+    function bindCompetitionControls() {
+        const search = document.getElementById('competitionSearch');
+        if (search) search.addEventListener('input', () => {
+            competitionState.query = search.value.trim().toLowerCase();
+            filterCompetitions();
+        });
+        document.querySelectorAll('#competitionFilter button').forEach(button => {
+            button.addEventListener('click', () => {
+                competitionState.type = button.dataset.type;
+                document.querySelectorAll('#competitionFilter button').forEach(other => {
+                    other.setAttribute('aria-pressed', String(other === button));
+                });
+                filterCompetitions();
             });
+        });
+
+        const dialog = document.getElementById('competitionDialog');
+        if (!dialog) return;
+        // Tidy up on every way out; the close event alone isn't fired by every browser shell
+        function closeCompetition() {
+            if (dialog.open) dialog.close();
+            competitionState.current = null;
+            document.body.classList.remove('sports-dialog-open');
+            if (window.location.hash.startsWith('#competition-')) {
+                history.replaceState(null, '', window.location.pathname + window.location.search);
+            }
+        }
+        document.getElementById('competitionDialogClose').addEventListener('click', closeCompetition);
+        // A click on the backdrop (the dialog element itself, outside its content) closes it
+        dialog.addEventListener('click', event => { if (event.target === dialog) closeCompetition(); });
+        dialog.addEventListener('cancel', event => {  // Escape
+            event.preventDefault();
+            closeCompetition();
+        });
+        dialog.addEventListener('close', closeCompetition);
+        const tabs = Array.from(dialog.querySelectorAll('[role="tab"]'));
+        tabs.forEach((tab, index) => {
+            tab.addEventListener('click', () => selectCompetitionTab(tab.dataset.tab));
+            tab.addEventListener('keydown', event => {
+                const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+                if (!step) return;
+                event.preventDefault();
+                const next = tabs[(index + step + tabs.length) % tabs.length];
+                next.focus();
+                selectCompetitionTab(next.dataset.tab);
+            });
+        });
+    }
+
+    function openCompetition(competition, tab) {
+        const dialog = document.getElementById('competitionDialog');
+        if (!dialog || !competition || competition.id == null) return;
+        competitionState.current = competition;
+        document.getElementById('competitionDialogTitle').textContent = escapeText(competition.name) || 'Competition';
+        const season = competition.currentSeason || {};
+        document.getElementById('competitionDialogMeta').textContent = [
+            competition.area && competition.area.name,
+            competitionTypeLabel(competition.type),
+            seasonLabel(season) && `Season ${seasonLabel(season)}`,
+            seasonEnded(season) ? 'Season ended' : null,
+        ].filter(Boolean).join(' · ');
+        document.getElementById('competitionDialogEmblem')
+            .replaceChildren(createEmblemTile(competition.emblem, 'sports-cc-emblem is-large'));
+        history.replaceState(null, '', `${window.location.pathname}${window.location.search}#competition-${encodeURIComponent(competition.id)}`);
+        if (!dialog.open) {
+            dialog.showModal();
+            document.body.classList.add('sports-dialog-open');
+        }
+        selectCompetitionTab(tab || 'standings');
+    }
+
+    const COMPETITION_TABS = {
+        standings: {
+            url: id => `/api/sports/standings/${encodeURIComponent(id)}`,
+            render: renderStandingsTab,
+            unavailable: 'Standings are not available for this competition from the football data provider.',
+        },
+        fixtures: {
+            url: id => `/api/sports/competitions/${encodeURIComponent(id)}/matches?kind=upcoming`,
+            render: payload => renderCompetitionMatches(payload.matches, 'upcoming'),
+            unavailable: 'Fixtures are not available for this competition from the football data provider.',
+        },
+        results: {
+            url: id => `/api/sports/competitions/${encodeURIComponent(id)}/matches?kind=recent`,
+            render: payload => renderCompetitionMatches(payload.matches, 'recent'),
+            unavailable: 'Results are not available for this competition from the football data provider.',
+        },
+        scorers: {
+            url: id => `/api/sports/competitions/${encodeURIComponent(id)}/scorers`,
+            render: payload => renderScorers(payload.scorers),
+            unavailable: 'Top scorers are not available for this competition from the football data provider.',
+        },
+    };
+
+    async function selectCompetitionTab(tab) {
+        const competition = competitionState.current;
+        if (!competition || !COMPETITION_TABS[tab]) return;
+        competitionState.tab = tab;
+        document.querySelectorAll('#competitionDialog [role="tab"]').forEach(button => {
+            const selected = button.dataset.tab === tab;
+            button.setAttribute('aria-selected', String(selected));
+            button.tabIndex = selected ? 0 : -1;
+        });
+        const panel = document.getElementById('competitionDialogPanel');
+        panel.setAttribute('aria-labelledby', `cdTab-${tab}`);
+        panel.setAttribute('aria-busy', 'true');
+        panel.replaceChildren(createPanelSkeleton(tab));
+
+        // Each tab is fetched once per competition while the page is open (the server caches too)
+        const key = `${competition.id}:${tab}`;
+        if (!competitionState.cache.has(key)) {
+            competitionState.cache.set(key, getJson(COMPETITION_TABS[tab].url(competition.id)));
+        }
+        let content;
+        try {
+            content = COMPETITION_TABS[tab].render(await competitionState.cache.get(key), competition);
+        } catch (error) {
+            competitionState.cache.delete(key);
+            content = createPanelMessage(
+                error.status === 404 ? COMPETITION_TABS[tab].unavailable
+                    : `This couldn't load right now${error.message ? ` (${error.message})` : ''}.`,
+                error.status === 404 ? null : () => selectCompetitionTab(tab));
+        }
+        // The visitor may have switched tab or competition while this loaded
+        if (competitionState.current !== competition || competitionState.tab !== tab) return;
+        panel.removeAttribute('aria-busy');
+        panel.replaceChildren(content);
+    }
+
+    function createPanelSkeleton(tab) {
+        const wrap = document.createElement('div');
+        wrap.className = 'sports-cd-skeleton';
+        wrap.setAttribute('aria-label', 'Loading');
+        for (let index = 0; index < (tab === 'standings' ? 10 : 6); index += 1) {
+            const line = document.createElement('span');
+            line.className = 'sports-skeleton-line';
+            wrap.append(line);
+        }
+        return wrap;
+    }
+
+    function createPanelMessage(text, retry) {
+        const box = document.createElement('div');
+        box.className = 'sports-cd-message';
+        const message = document.createElement('p');
+        message.textContent = text;
+        box.append(message);
+        if (retry) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'sports-cc-button';
+            button.textContent = 'Try again';
+            button.addEventListener('click', retry);
+            box.append(button);
+        }
+        return box;
+    }
+
+    // Usual places by league format. Cup winners and extra European places can change them,
+    // which the legend says. `bottom` counts from the foot of the table.
+    const STANDING_ZONES = {
+        PL: [['cl', 1, 4], ['el', 5, 5], ['rel', { bottom: 3 }]],
+        PD: [['cl', 1, 4], ['el', 5, 5], ['rel', { bottom: 3 }]],
+        SA: [['cl', 1, 4], ['el', 5, 5], ['rel', { bottom: 3 }]],
+        BL1: [['cl', 1, 4], ['el', 5, 5], ['rel', { bottom: 2 }]],
+        FL1: [['cl', 1, 4], ['el', 5, 5], ['rel', { bottom: 2 }]],
+        DED: [['cl', 1, 2], ['rel', { bottom: 2 }]],
+        PPL: [['cl', 1, 2], ['rel', { bottom: 2 }]],
+        ELC: [['promo', 1, 2], ['playoff', 3, 6], ['rel', { bottom: 3 }]],
+        BSA: [['rel', { bottom: 4 }]],
+        CL: [['r16', 1, 8], ['ko', 9, 24]],
+    };
+    // In legend order: top of the table first
+    const ZONE_LABELS = {
+        promo: 'Automatic promotion',
+        playoff: 'Promotion play-offs',
+        cl: 'Champions League places',
+        r16: 'Round of 16',
+        el: 'Europa League place',
+        ko: 'Knockout play-offs',
+        rel: 'Relegation',
+    };
+
+    function zoneFor(code, position, size) {
+        const rules = STANDING_ZONES[code] || [];
+        for (const [zone, from, to] of rules) {
+            if (from && typeof from === 'object') {
+                if (position > size - from.bottom) return zone;
+            } else if (position >= from && position <= to) {
+                return zone;
+            }
+        }
+        return null;
+    }
+
+    function renderStandingsTab(payload, competition) {
+        const tables = (Array.isArray(payload.standings) ? payload.standings : [])
+            .filter(table => table.type === 'TOTAL' && Array.isArray(table.table) && table.table.length);
+        if (!tables.length) return createPanelMessage(COMPETITION_TABS.standings.unavailable);
+        const code = (payload.competition && payload.competition.code) || competition.code;
+        const useZones = tables.length === 1;
+        const usedZones = new Set();
+        const wrap = document.createElement('div');
+        wrap.className = 'sports-cd-standings';
+        tables.forEach(group => {
+            if (tables.length > 1) {
+                const heading = document.createElement('h3');
+                heading.className = 'sports-cd-group';
+                heading.textContent = escapeText(group.group) || 'Group';
+                wrap.append(heading);
+            } else if (group.group && /phase|stage/i.test(group.group)) {
+                const heading = document.createElement('h3');
+                heading.className = 'sports-cd-group';
+                heading.textContent = group.group;
+                wrap.append(heading);
+            }
+            const scroller = document.createElement('div');
+            scroller.className = 'sports-table-scroll';
+            const table = document.createElement('table');
+            table.className = 'sports-table';
+            const head = document.createElement('thead');
+            head.innerHTML = '<tr><th scope="col" class="is-pos"><abbr title="Position">#</abbr></th>' +
+                '<th scope="col" class="is-team">Team</th>' +
+                '<th scope="col"><abbr title="Played">P</abbr></th><th scope="col" class="is-wdl"><abbr title="Won">W</abbr></th>' +
+                '<th scope="col" class="is-wdl"><abbr title="Drawn">D</abbr></th><th scope="col" class="is-wdl"><abbr title="Lost">L</abbr></th>' +
+                '<th scope="col"><abbr title="Goal difference">GD</abbr></th><th scope="col" class="is-pts"><abbr title="Points">Pts</abbr></th></tr>';
+            const body = document.createElement('tbody');
+            group.table.forEach(row => {
+                const tr = document.createElement('tr');
+                const zone = useZones ? zoneFor(code, row.position, group.table.length) : null;
+                if (zone) {
+                    tr.dataset.zone = zone;
+                    tr.title = ZONE_LABELS[zone];
+                    usedZones.add(zone);
+                }
+                const position = document.createElement('td');
+                position.className = 'is-pos';
+                position.textContent = row.position == null ? '' : String(row.position);
+                const team = document.createElement('th');
+                team.scope = 'row';
+                team.className = 'is-team';
+                const crest = createCrest(row.team || {}, 'sports-table-crest');
+                const label = document.createElement('span');
+                label.textContent = escapeText(row.team && (row.team.shortName || row.team.name)) || 'Unknown team';
+                const cell = document.createElement('span');
+                cell.className = 'sports-team-cell';
+                cell.append(crest, label);
+                team.append(cell);
+                tr.append(position, team);
+                const gd = Number.isInteger(row.goalDifference) ? row.goalDifference : null;
+                [[row.playedGames, ''], [row.won, 'is-wdl'], [row.draw, 'is-wdl'], [row.lost, 'is-wdl'],
+                 [gd == null ? null : (gd > 0 ? `+${gd}` : String(gd)), ''], [row.points, 'is-pts']]
+                    .forEach(([value, className]) => {
+                        const cell = document.createElement('td');
+                        if (className) cell.className = className;
+                        cell.textContent = value == null ? '–' : String(value);
+                        tr.append(cell);
+                    });
+                body.append(tr);
+            });
+            table.append(head, body);
+            scroller.append(table);
+            wrap.append(scroller);
+        });
+        if (usedZones.size) {
+            const legend = document.createElement('ul');
+            legend.className = 'sports-zone-legend';
+            Object.keys(ZONE_LABELS).filter(zone => usedZones.has(zone)).forEach(zone => {
+                const item = document.createElement('li');
+                item.dataset.zone = zone;
+                item.textContent = ZONE_LABELS[zone];
+                legend.append(item);
+            });
+            wrap.append(legend);
+            if (code !== 'CL') {
+                const note = document.createElement('p');
+                note.className = 'sports-cd-note';
+                note.textContent = 'Usual places for this league. Cup winners and extra European places can change them; some Champions League places go through qualifying rounds.';
+                wrap.append(note);
+            }
+        }
+        return wrap;
+    }
+
+    function renderCompetitionMatches(matches, kind) {
+        const items = Array.isArray(matches) ? matches : [];
+        if (!items.length) {
+            return createPanelMessage(kind === 'upcoming'
+                ? 'No upcoming fixtures are scheduled for this competition.'
+                : 'No results yet this season.');
+        }
+        const list = document.createElement('ol');
+        list.className = 'sports-cd-matches';
+        items.forEach(match => {
+            const item = document.createElement('li');
+            const link = document.createElement('a');
+            link.className = 'sports-cd-match';
+            const url = detailsUrl(match);
+            if (url) link.href = url;
+            const when = document.createElement('span');
+            when.className = 'sports-cd-when';
+            when.textContent = formatKickoff(match.kickoff);
+            const home = document.createElement('span');
+            home.className = 'sports-cd-team is-home';
+            const homeName = document.createElement('span');
+            homeName.textContent = teamName(match.homeTeam, 'Home team');
+            home.append(homeName, createCrest(match.homeTeam || {}, 'sports-table-crest'));
+            const middle = document.createElement('span');
+            middle.className = 'sports-cd-score';
+            const score = scoreText(match, ' – ');
+            middle.textContent = kind === 'recent' && score ? score : 'vs';
+            const away = document.createElement('span');
+            away.className = 'sports-cd-team is-away';
+            const awayName = document.createElement('span');
+            awayName.textContent = teamName(match.awayTeam, 'Away team');
+            away.append(createCrest(match.awayTeam || {}, 'sports-table-crest'), awayName);
+            link.append(when, home, middle, away);
+            item.append(link);
+            list.append(item);
+        });
+        return list;
+    }
+
+    function renderScorers(scorers) {
+        const items = Array.isArray(scorers) ? scorers : [];
+        if (!items.length) return createPanelMessage('No top scorers are listed for this competition yet.');
+        const scroller = document.createElement('div');
+        scroller.className = 'sports-table-scroll';
+        const table = document.createElement('table');
+        table.className = 'sports-table is-scorers';
+        const head = document.createElement('thead');
+        head.innerHTML = '<tr><th scope="col" class="is-pos">#</th><th scope="col" class="is-team">Player</th>' +
+            '<th scope="col"><abbr title="Matches played">MP</abbr></th><th scope="col" class="is-wdl"><abbr title="Assists">A</abbr></th>' +
+            '<th scope="col" class="is-wdl"><abbr title="Penalty goals">Pen</abbr></th><th scope="col" class="is-pts">Goals</th></tr>';
+        const body = document.createElement('tbody');
+        items.forEach((scorer, index) => {
+            const tr = document.createElement('tr');
+            const position = document.createElement('td');
+            position.className = 'is-pos';
+            position.textContent = String(index + 1);
+            const player = document.createElement('th');
+            player.scope = 'row';
+            player.className = 'is-team';
+            const text = document.createElement('span');
+            text.className = 'sports-scorer';
+            const name = document.createElement('strong');
+            name.textContent = scorer.playerName;
+            const club = document.createElement('small');
+            club.textContent = escapeText(scorer.team && (scorer.team.shortName || scorer.team.name));
+            text.append(name, club);
+            const cell = document.createElement('span');
+            cell.className = 'sports-team-cell';
+            cell.append(createCrest(scorer.team || {}, 'sports-table-crest'), text);
+            player.append(cell);
+            tr.append(position, player);
+            [[scorer.playedMatches, ''], [scorer.assists, 'is-wdl'], [scorer.penalties, 'is-wdl'], [scorer.goals, 'is-pts']]
+                .forEach(([value, className]) => {
+                    const cell = document.createElement('td');
+                    if (className) cell.className = className;
+                    cell.textContent = value == null ? '–' : String(value);
+                    tr.append(cell);
+                });
             body.append(tr);
         });
         table.append(head, body);
-        container.replaceChildren(table);
+        scroller.append(table);
+        return scroller;
     }
 
     function trustedScoreBatUrl(value) {
@@ -697,7 +1140,14 @@
             }
             detail.replaceChildren(...content);
         } catch (error) {
-            detail.textContent = error.message;
+            title.textContent = 'Match';
+            const message = document.createElement('p');
+            message.textContent = error.message;
+            const back = document.createElement('a');
+            back.className = 'sports-pill';
+            back.href = '/sports#upcomingSection';
+            back.textContent = 'Back to fixtures';
+            detail.replaceChildren(message, back);
         }
     }
 
@@ -755,7 +1205,13 @@
             );
         }
         if (section === 'competitions' || section === 'sports') {
-            tasks.push(getJson('/api/sports/competitions').then(data => renderCompetitions(data.competitions)));
+            showCompetitionSkeletons();
+            tasks.push(getJson('/api/sports/competitions')
+                .then(data => renderCompetitions(data.competitions))
+                .catch(error => {
+                    renderCompetitionsUnavailable(error);
+                    throw error;
+                }));
         }
         const results = await Promise.allSettled(tasks);
         renderHero(liveItems, upcomingItems);
@@ -786,5 +1242,6 @@
         document.getElementById('scorebatPlayer').hidden = true;
     });
 
+    bindCompetitionControls();
     load();
 }());

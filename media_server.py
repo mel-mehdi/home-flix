@@ -1016,6 +1016,19 @@ def api_sports_competition_teams(competition_id):
                                   'teams': football_fixtures_service.teams(competition_id)})
 
 
+@app.route('/api/sports/competitions/<competition_id>/matches')
+def api_sports_competition_matches(competition_id):
+    kind = request.args.get('kind', 'upcoming')
+    return _football_api(lambda: {'competitionId': competition_id, 'kind': kind,
+                                  'matches': football_fixtures_service.competition_matches(competition_id, kind)})
+
+
+@app.route('/api/sports/competitions/<competition_id>/scorers')
+def api_sports_competition_scorers(competition_id):
+    return _football_api(lambda: {'competitionId': competition_id,
+                                  'scorers': football_fixtures_service.scorers(competition_id)})
+
+
 @app.route('/api/sports/matches')
 def api_sports_matches():
     window = request.args.get('window', 'upcoming')

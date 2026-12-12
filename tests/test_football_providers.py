@@ -114,6 +114,21 @@ class FootballDataRetrievalTests(ProviderTestCase):
         self.assertEqual((match['id'], match['score'], match['lastUpdated'], match['source']),
                          ('football-data:501', {'home': 1, 'away': 3}, '2026-12-11T23:25:02Z', 'football-data'))
 
+    def test_a_link_with_only_the_number_opens_the_football_data_match(self):
+        payload = {'id': 501, 'status': 'TIMED', 'utcDate': '2026-12-13T19:30:00Z'}
+        with patch.object(football_providers.requests, 'get', return_value=_response(payload=payload)) as get:
+            match = FootballFixturesService(api_football=Mock(enabled=False)).match('501')
+        self.assertEqual(match['id'], 'football-data:501')
+        self.assertTrue(get.call_args.args[0].endswith('/matches/501'))
+
+    def test_an_unknown_match_link_says_so(self):
+        service = FootballFixturesService(football_data=Mock(), api_football=Mock(enabled=False))
+        for bad in ('undefined', 'other:5', 'football-data:abc', ''):
+            with self.assertRaises(FootballProviderError, msg=bad) as raised:
+                service.match(bad)
+            self.assertEqual(raised.exception.status_code, 404)
+            self.assertIn('not valid', str(raised.exception))
+
     def test_goals_and_cards_become_events_when_the_plan_includes_them(self):
         match = normalize_football_data_match({
             'id': 9, 'status': 'FINISHED', 'utcDate': '2026-12-11T19:30:00Z',

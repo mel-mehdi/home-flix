@@ -1,6 +1,8 @@
 """Normalized football services used by HomeFlix routes and templates."""
 from datetime import datetime, timedelta, timezone
 import logging
+import threading
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from football_providers import (
@@ -12,6 +14,7 @@ from football_providers import (
     ScoreBatProvider,
     UEFATVProvider,
     collect_sources,
+    football_data_limiter,
     note_source,
     provider_registry,
 )
@@ -272,6 +275,10 @@ def _normalize_api_team(team: Dict[str, Any]) -> Dict[str, Any]:
 class FootballFixturesService:
     # Yesterday-to-tomorrow carries live scores: one football-data.org call a minute at most
     LIVE_TTL = 60
+    # Team counts for the competition cards are fetched in the background, slowly enough
+    # to leave most of football-data.org's 10 calls a minute to visitors
+    TEAM_COUNT_PAUSE_SECONDS = 20
+    TEAM_COUNT_RETRY_SECONDS = 600
 
     def __init__(self, football_data: Optional[FootballDataService] = None,
                  api_football: Optional[APIFootballProvider] = None,
@@ -280,6 +287,8 @@ class FootballFixturesService:
         self.api_football = api_football or APIFootballProvider()
         # Saved copies in the database; None (tests) keeps everything in memory
         self.store = store
+        self._team_count_lock = threading.Lock()
+        self._team_count_started = 0.0
 
     # -- saved copies -------------------------------------------------------
 
@@ -343,11 +352,88 @@ class FootballFixturesService:
             with collect_sources() as fetched:
                 competitions = self._fetch_competitions()
         except FootballProviderError as exc:
-            return self._from_store('competitions', 'football-data', 'competitions',
-                                    self.store.load_competitions if self.store else list, exc)
+            competitions = self._from_store('competitions', 'football-data', 'competitions',
+                                            self.store.load_competitions if self.store else list, exc)
+            return self._with_team_counts(competitions)
         self._save('competitions', 'football-data', 'competitions', fetched,
                    self.store.save_competitions if self.store else None, competitions)
+        competitions = self._with_team_counts(competitions)
+        self._count_teams_later(competitions)
         return competitions
+
+    def _with_team_counts(self, competitions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Adds teamCount (None until the competition's team list has been saved)."""
+        counts = self.store.team_counts() if self.store is not None else {}
+        enriched = []
+        for item in competitions:
+            raw_id = str(item.get('id'))
+            key = raw_id if raw_id.startswith('api-football:') else f'football-data:{raw_id}'
+            enriched.append({**item, 'teamCount': counts.get(key)})
+        return enriched
+
+    def _count_teams_later(self, competitions: List[Dict[str, Any]]) -> None:
+        """Fetches, in the background, the team list of each competition whose count isn't saved yet."""
+        missing = [str(item['id']) for item in competitions
+                   if item.get('teamCount') is None and isinstance(item.get('id'), int)]
+        if self.store is None or not missing:
+            return
+        with self._team_count_lock:
+            if time.monotonic() - self._team_count_started < self.TEAM_COUNT_RETRY_SECONDS \
+                    and self._team_count_started:
+                return
+            self._team_count_started = time.monotonic()
+
+        def run() -> None:
+            for competition_id in missing:
+                # Visitors come first: wait while half of this minute's calls are already used
+                for _ in range(30):
+                    if football_data_limiter.used() < football_data_limiter.limit // 2:
+                        break
+                    time.sleep(self.TEAM_COUNT_PAUSE_SECONDS / 2)
+                try:
+                    self.teams(competition_id)
+                except Exception as exc:  # a background job: log and go on
+                    logger.info('Team count for competition %s not fetched: %s', competition_id, exc)
+                time.sleep(self.TEAM_COUNT_PAUSE_SECONDS)
+
+        threading.Thread(target=run, name='football-team-counts', daemon=True).start()
+
+    def competition_matches(self, competition_id: str, kind: str, limit: int = 10) -> List[Dict[str, Any]]:
+        """The next (kind='upcoming') or latest (kind='recent') matches of one competition."""
+        if kind not in ('upcoming', 'recent'):
+            raise FootballProviderError('kind must be upcoming or recent', 400)
+        if not competition_id.isdigit():
+            raise FootballProviderError('Fixtures are only available for football-data.org competitions', 404)
+        raw = self.football_data.competition_matches(
+            int(competition_id), 'SCHEDULED,TIMED' if kind == 'upcoming' else 'FINISHED')
+        matches = [normalize_football_data_match(match) for match in raw]
+        if kind == 'upcoming':
+            started_by = datetime.now(timezone.utc) - _UPCOMING_GRACE
+            matches = [match for match in matches
+                       if match['status'] == 'UPCOMING' and not _kicked_off_before(match, started_by)]
+            return sorted(matches, key=lambda match: match.get('kickoff') or '')[:limit]
+        matches = [match for match in matches if match['status'] == 'FINISHED']
+        return sorted(matches, key=lambda match: match.get('kickoff') or '', reverse=True)[:limit]
+
+    def scorers(self, competition_id: str) -> List[Dict[str, Any]]:
+        """Top scorers of one competition, when its provider supplies them."""
+        if not competition_id.isdigit():
+            raise FootballProviderError('Top scorers are only available for football-data.org competitions', 404)
+        payload = self.football_data.scorers(int(competition_id))
+        scorers = []
+        for item in payload.get('scorers') or []:
+            player, team = item.get('player') or {}, item.get('team') or {}
+            scorers.append({
+                'playerName': player.get('name') or 'Unknown player',
+                'nationality': player.get('nationality'),
+                'team': {'id': team.get('id'), 'name': team.get('name'), 'shortName': team.get('shortName'),
+                         'crest': team.get('crest')},
+                'goals': item.get('goals') if isinstance(item.get('goals'), int) else None,
+                'assists': item.get('assists') if isinstance(item.get('assists'), int) else None,
+                'penalties': item.get('penalties') if isinstance(item.get('penalties'), int) else None,
+                'playedMatches': item.get('playedMatches') if isinstance(item.get('playedMatches'), int) else None,
+            })
+        return scorers
 
     def _fetch_competitions(self) -> List[Dict[str, Any]]:
         try:
@@ -463,11 +549,13 @@ class FootballFixturesService:
         return sorted(normalized, key=lambda match: match.get('kickoff') or '')
 
     def match(self, provider_match_id: str) -> Dict[str, Any]:
+        provider_match_id = provider_match_id.strip()
+        if provider_match_id.isdigit():
+            # A link with only the number: football-data.org is the main source of match ids
+            provider_match_id = f'football-data:{provider_match_id}'
         provider, separator, raw_id = provider_match_id.partition(':')
-        if not separator or provider not in ('football-data', 'api-football'):
-            raise FootballProviderError('Unsupported match identifier', 404)
-        if not raw_id.isdigit():
-            raise FootballProviderError('Invalid match identifier', 400)
+        if not separator or provider not in ('football-data', 'api-football') or not raw_id.isdigit():
+            raise FootballProviderError('This match link is not valid. Open the match from the fixtures list.', 404)
         try:
             with collect_sources() as fetched:
                 match = self._fetch_match(provider, int(raw_id))

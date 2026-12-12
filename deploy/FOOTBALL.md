@@ -50,6 +50,8 @@ All HomeFlix pages and `/api/` endpoints follow the existing sign-in requirement
 | `/api/sports/provider-registry` | Provider status, supported content and permissions |
 | `/api/sports/competitions` | Competition list |
 | `/api/sports/competitions/<competition_id>/teams` | Teams of one competition (football-data.org id, or `api-football:<league>:<season>`) |
+| `/api/sports/competitions/<competition_id>/matches?kind=upcoming\|recent` | The next 10 or latest 10 matches of one football-data.org competition |
+| `/api/sports/competitions/<competition_id>/scorers` | Top 10 scorers, when the provider supplies them (404 otherwise) |
 | `/api/sports/matches?window=live\|upcoming\|recent\|week` | Normalized fixtures/results |
 | `/api/sports/live` | Normalized live scores, with optional API-Football fallback |
 | `/api/sports/matches/<provider:id>` | Match information and honest playback availability |
@@ -138,6 +140,9 @@ All provider calls go through one path in `football_providers.py`:
   of date, so `/api/sports/live` reports the provider's error instead.
 - A database error is logged and never breaks the sports pages.
 - `/api/sports/provider-registry` shows each data provider's `lastSync`.
+- `teamCount` on each competition comes from its saved team list. Missing lists are
+  fetched in the background, one every 20 seconds and only while fewer than half of
+  football-data.org's 10 calls a minute are in use; until then the card shows no count.
 - Saved matches are not deleted yet; the table grows by roughly a thousand matches a month.
 
 - Missing credentials and upstream errors are returned explicitly from API routes and

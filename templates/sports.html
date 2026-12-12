@@ -133,12 +133,49 @@
         </section>
 
         <section class="sports-section" id="competitionsSection">
-            <div class="sports-section-heading">
-                <h2><svg class="sports-heading-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19 4h-2V3H7v1H5a2 2 0 0 0-2 2v1a5 5 0 0 0 4.4 5A5 5 0 0 0 11 14.9V18H8v2h8v-2h-3v-3.1a5 5 0 0 0 3.6-2.9A5 5 0 0 0 21 7V6a2 2 0 0 0-2-2ZM5 7V6h2v4a3 3 0 0 1-2-3Zm14 0a3 3 0 0 1-2 3V6h2v1Z"/></svg>Competitions</h2>
+            <div class="sports-section-heading sports-competitions-heading">
+                <div class="sports-heading-text">
+                    <h2><svg class="sports-heading-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19 4h-2V3H7v1H5a2 2 0 0 0-2 2v1a5 5 0 0 0 4.4 5A5 5 0 0 0 11 14.9V18H8v2h8v-2h-3v-3.1a5 5 0 0 0 3.6-2.9A5 5 0 0 0 21 7V6a2 2 0 0 0-2-2ZM5 7V6h2v4a3 3 0 0 1-2-3Zm14 0a3 3 0 0 1-2 3V6h2v1Z"/></svg>Competitions</h2>
+                    <p class="sports-section-subtitle">Explore football leagues, tournaments and standings.</p>
+                </div>
+                <div class="sports-competition-tools">
+                    <label class="sports-search">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10 2a8 8 0 0 1 6.3 12.9l5.4 5.4-1.4 1.4-5.4-5.4A8 8 0 1 1 10 2Zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z"/></svg>
+                        <input type="search" id="competitionSearch" placeholder="Search competitions" aria-label="Search competitions" autocomplete="off">
+                    </label>
+                    <div class="sports-filter" id="competitionFilter" role="group" aria-label="Competition type">
+                        <button type="button" data-type="all" aria-pressed="true">All</button>
+                        <button type="button" data-type="LEAGUE" aria-pressed="false">Leagues</button>
+                        <button type="button" data-type="CUP" aria-pressed="false">Cups</button>
+                    </div>
+                </div>
             </div>
             <div class="sports-competition-grid" id="competitions"></div>
             <p class="sports-empty" id="competitionsEmpty" hidden>Competition data needs a football-data.org API key.</p>
+            <p class="sports-empty" id="competitionsNoMatch" hidden>No competitions match your search.</p>
         </section>
+
+        <dialog class="sports-competition-dialog" id="competitionDialog" aria-labelledby="competitionDialogTitle">
+            <div class="sports-cd-shell">
+                <header class="sports-cd-header">
+                    <span class="sports-cd-emblem" id="competitionDialogEmblem" aria-hidden="true"></span>
+                    <div class="sports-cd-title">
+                        <h2 id="competitionDialogTitle">Competition</h2>
+                        <p id="competitionDialogMeta"></p>
+                    </div>
+                    <button type="button" class="sports-round-btn" id="competitionDialogClose" aria-label="Close">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z"/></svg>
+                    </button>
+                </header>
+                <div class="sports-cd-tabs" role="tablist" aria-label="Competition information">
+                    <button type="button" role="tab" id="cdTab-standings" data-tab="standings" aria-controls="competitionDialogPanel" aria-selected="true">Standings</button>
+                    <button type="button" role="tab" id="cdTab-fixtures" data-tab="fixtures" aria-controls="competitionDialogPanel" aria-selected="false" tabindex="-1">Fixtures</button>
+                    <button type="button" role="tab" id="cdTab-results" data-tab="results" aria-controls="competitionDialogPanel" aria-selected="false" tabindex="-1">Results</button>
+                    <button type="button" role="tab" id="cdTab-scorers" data-tab="scorers" aria-controls="competitionDialogPanel" aria-selected="false" tabindex="-1">Top scorers</button>
+                </div>
+                <div class="sports-cd-panel" id="competitionDialogPanel" role="tabpanel" aria-labelledby="cdTab-standings" tabindex="0"></div>
+            </div>
+        </dialog>
 
         <section class="sports-section" id="matchDetailSection" hidden>
             <div class="sports-section-heading">
