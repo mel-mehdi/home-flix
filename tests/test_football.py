@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
 import football_providers
@@ -90,8 +91,51 @@ class FootballNormalizationTests(unittest.TestCase):
         service.matches('upcoming')
         service.matches('recent')
 
-        self.assertEqual(provider.matches.call_count, 3)
-        self.assertEqual(len({call.args for call in provider.matches.call_args_list}), 1)
+        # Each window asks for the shared 14-day range plus yesterday-to-tomorrow on its own
+        self.assertEqual(provider.matches.call_count, 6)
+        self.assertEqual(len({call.args for call in provider.matches.call_args_list}), 2)
+
+    def test_newest_copy_of_a_match_wins_over_a_stale_long_range_answer(self):
+        stale = {
+            'id': 7, 'status': 'TIMED', 'utcDate': '2026-12-11T19:30:00Z', 'lastUpdated': '2026-12-11T00:20:34Z',
+            'homeTeam': {'name': 'HSV'}, 'awayTeam': {'name': 'Schalke'}, 'competition': {'name': 'Bundesliga'},
+            'score': {'fullTime': {'home': None, 'away': None}},
+        }
+        fresh = dict(stale, status='FINISHED', lastUpdated='2026-12-11T23:25:02Z',
+                     score={'fullTime': {'home': 1, 'away': 3}})
+        provider = Mock()
+        provider.matches.side_effect = lambda date_from, date_to: (
+            [fresh] if (date_from, date_to) == ('2026-12-11', '2026-12-13') else [stale])
+        service = FootballFixturesService(football_data=provider, api_football=Mock(enabled=False))
+
+        with patch('football_service.datetime') as clock:
+            clock.now.return_value = datetime(2026, 12, 12, 0, 30, tzinfo=timezone.utc)
+            clock.fromisoformat.side_effect = datetime.fromisoformat
+            recent = service.matches('recent')
+            upcoming = service.matches('upcoming')
+
+        self.assertEqual([(m['status'], m['score']) for m in recent], [('FINISHED', {'home': 1, 'away': 3})])
+        self.assertEqual(upcoming, [])
+
+    def test_match_past_its_kickoff_is_not_listed_as_upcoming(self):
+        def fixture(match_id, kickoff):
+            return {'id': match_id, 'status': 'TIMED', 'utcDate': kickoff,
+                    'homeTeam': {'name': 'Home FC'}, 'awayTeam': {'name': 'Away FC'},
+                    'competition': {'name': 'Example League'}}
+        provider = Mock()
+        provider.matches.return_value = [
+            fixture(1, '2026-12-11T19:30:00Z'),   # five hours ago
+            fixture(2, '2026-12-12T00:20:00Z'),   # ten minutes ago: kickoff may be running late
+            fixture(3, '2026-12-12T15:00:00Z'),   # later today
+        ]
+        service = FootballFixturesService(football_data=provider, api_football=Mock(enabled=False))
+
+        with patch('football_service.datetime') as clock:
+            clock.now.return_value = datetime(2026, 12, 12, 0, 30, tzinfo=timezone.utc)
+            clock.fromisoformat.side_effect = datetime.fromisoformat
+            upcoming = service.matches('upcoming')
+
+        self.assertEqual([m['id'] for m in upcoming], ['football-data:2', 'football-data:3'])
 
     def test_api_football_competitions_are_namespaced(self):
         primary = Mock()

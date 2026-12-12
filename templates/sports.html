@@ -14,62 +14,127 @@
 <body class="sports-body">
     {% with active='sports' %}{% include '_subpage_nav.html' %}{% endwith %}
 
+    {% set hero_titles = {
+        'live': ('Live', 'Scores'),
+        'competitions': ('Football', 'Leagues'),
+        'match': ('Match', 'Centre'),
+    } %}
+    {% set hero_title = hero_titles.get(sports_section, ('Live', 'Football')) %}
+
+    <!-- Hero: title and buttons on the left; featured matches (live first, then upcoming) rotate on the right (sports.js) -->
+    <section class="sports-hero" id="sportsHero" data-section="{{ sports_section or 'sports' }}" aria-label="Featured matches">
+        <div class="sports-hero-lights" aria-hidden="true"></div>
+        <div class="sports-hero-inner">
+            <div class="sports-hero-content">
+                <span class="sports-hero-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 3.3 2.7-1a8 8 0 0 1 3.6 2.9l-.7 2.8-2.7.9L13 7.1V5.3Zm-4.7-1a8 8 0 0 1 2.7-.1v2L8.1 9l-2.7-.9-.7-2.8a8 8 0 0 1 3.6-2Zm-4.2 12A8 8 0 0 1 4 12l2-1.7 2.7.9 1 3.4-1.7 2.2H5.2Zm9.6 3.4a8 8 0 0 1-5.4 0l-1-2.7 1.7-2.3h3.6l1.7 2.3-.6 2.7Zm4.1-3.4H16l-1.7-2.2 1-3.4 2.7-.9L20 12a8 8 0 0 1-1.1 4.3Z"/></svg>
+                    FOOTBALL</span>
+                <h1 class="sports-hero-title">{{ hero_title[0] }} <span>{{ hero_title[1] }}</span></h1>
+                <p class="sports-hero-intro">Live scores, fixtures and results from the biggest leagues – all in one place.</p>
+                <div class="sports-hero-actions">
+                    <a href="/sports/live" class="sports-btn sports-btn-primary">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
+                        Live Scores
+                    </a>
+                    <a href="/sports#upcomingSection" class="sports-btn sports-btn-ghost">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 2v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2H7Zm-2 8h14v10H5V10Zm2 2v2h2v-2H7Zm4 0v2h2v-2h-2Zm4 0v2h2v-2h-2Zm-8 4v2h2v-2H7Zm4 0v2h2v-2h-2Z"/></svg>
+                        Browse Fixtures
+                    </a>
+                </div>
+            </div>
+            <div class="sports-hero-stage">
+                <div class="sports-hero-slides" id="sportsHeroSlides"></div>
+                <div class="sports-hero-ball" id="sportsHeroBall" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 3.3 2.7-1a8 8 0 0 1 3.6 2.9l-.7 2.8-2.7.9L13 7.1V5.3Zm-4.7-1a8 8 0 0 1 2.7-.1v2L8.1 9l-2.7-.9-.7-2.8a8 8 0 0 1 3.6-2Zm-4.2 12A8 8 0 0 1 4 12l2-1.7 2.7.9 1 3.4-1.7 2.2H5.2Zm9.6 3.4a8 8 0 0 1-5.4 0l-1-2.7 1.7-2.3h3.6l1.7 2.3-.6 2.7Zm4.1-3.4H16l-1.7-2.2 1-3.4 2.7-.9L20 12a8 8 0 0 1-1.1 4.3Z"/></svg></div>
+            </div>
+        </div>
+        <div class="sports-hero-controls" id="sportsHeroControls" hidden>
+            <div class="sports-hero-dots" id="sportsHeroDots"></div>
+            <div class="sports-hero-arrows">
+                <button type="button" class="sports-round-btn" data-dir="-1" aria-label="Previous match">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4-4.6-4.6z"/></svg>
+                </button>
+                <button type="button" class="sports-round-btn" data-dir="1" aria-label="Next match">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg>
+                </button>
+            </div>
+        </div>
+    </section>
+
     <main class="sports-page" data-section="{{ sports_section or 'sports' }}"
           data-match-id="{{ initial_match_id or '' }}"
           data-scorebat="{{ 'on' if scorebat_enabled else 'off' }}">
-        <header class="sports-header">
-            <p class="sports-eyebrow">HOME FLIX · FOOTBALL</p>
-            <h1 class="sports-title">Football</h1>
-            <p class="sports-intro">Fixtures, scores and official football video destinations.</p>
-            <nav class="sports-tabs" aria-label="Football sections">
-                <a href="/sports" class="{% if sports_section == 'sports' %}active{% endif %}">Overview</a>
-                <a href="/sports/live" class="{% if sports_section == 'live' %}active{% endif %}">Live</a>
-                <a href="/sports/competitions" class="{% if sports_section == 'competitions' %}active{% endif %}">Competitions</a>
-            </nav>
-        </header>
+        <nav class="sports-tabs" aria-label="Football sections">
+            <a href="/sports" class="{% if sports_section == 'sports' %}active{% endif %}">Overview</a>
+            <a href="/sports/live" class="{% if sports_section == 'live' %}active{% endif %}">Live</a>
+            <a href="/sports/competitions" class="{% if sports_section == 'competitions' %}active{% endif %}">Competitions</a>
+        </nav>
 
         <p class="sports-status" id="sportsStatus" role="status" aria-live="polite">Loading football data…</p>
 
         <section class="sports-section" id="liveSection">
             <div class="sports-section-heading">
-                <div>
-                    <p class="sports-eyebrow">LIVE NOW</p>
-                    <h2>Live matches</h2>
+                <h2>
+                    <svg class="sports-heading-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-4.2-2.8L6.4 5.8a8.9 8.9 0 0 0 0 12.4l1.4-1.4a6.9 6.9 0 0 1 0-9.6Zm8.4 0a6.9 6.9 0 0 1 0 9.6l1.4 1.4a8.9 8.9 0 0 0 0-12.4l-1.4 1.4ZM4.9 4.3 3.5 2.9a13 13 0 0 0 0 18.2l1.4-1.4a11 11 0 0 1 0-15.4Zm14.2 0a11 11 0 0 1 0 15.4l1.4 1.4a13 13 0 0 0 0-18.2l-1.4 1.4ZM9.2 9.9a3 3 0 0 0 0 4.2L7.8 15.5a5 5 0 0 1 0-7l1.4 1.4Zm5.6 0 1.4-1.4a5 5 0 0 1 0 7l-1.4-1.4a3 3 0 0 0 0-4.2Z"/></svg>
+                    Live Matches
+                </h2>
+                <div class="sports-heading-tools">
+                    <span class="sports-data-note">Scores, not streams</span>
+                    {% if sports_section != 'live' %}
+                    <a href="/sports/live" class="sports-pill">See all live
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 4 10.6 5.4l5.6 5.6H4v2h12.2l-5.6 5.6L12 20l8-8z"/></svg>
+                    </a>
+                    {% endif %}
                 </div>
-                <span class="sports-data-note">Scores, not streams</span>
             </div>
-            <div class="sports-match-grid" id="liveMatches"></div>
-            <p class="sports-empty" id="liveEmpty" hidden>No live fixtures are currently available from the configured data provider.</p>
+            <div class="sports-live-list" id="liveMatches"></div>
+            <p class="sports-empty" id="liveEmpty" hidden>No live matches right now. Upcoming kickoffs are listed below.</p>
         </section>
 
         <section class="sports-section" id="upcomingSection">
             <div class="sports-section-heading">
-                <div>
-                    <p class="sports-eyebrow">NEXT 7 DAYS</p>
-                    <h2>Upcoming matches</h2>
+                <h2>
+                    <svg class="sports-heading-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 2v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2H7Zm-2 8h14v10H5V10Zm2 2v2h2v-2H7Zm4 0v2h2v-2h-2Zm4 0v2h2v-2h-2Zm-8 4v2h2v-2H7Zm4 0v2h2v-2h-2Z"/></svg>
+                    Upcoming Matches
+                </h2>
+                <div class="sports-heading-tools">
+                    <span class="sports-pill is-static">Next 7 Days</span>
+                    <div class="sports-row-arrows" data-row="upcomingMatches">
+                        <button type="button" class="sports-round-btn" data-dir="-1" aria-label="Scroll upcoming matches left">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4-4.6-4.6z"/></svg>
+                        </button>
+                        <button type="button" class="sports-round-btn" data-dir="1" aria-label="Scroll upcoming matches right">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg>
+                        </button>
+                    </div>
                 </div>
             </div>
-            <div class="sports-match-grid" id="upcomingMatches"></div>
+            <div class="sports-fixture-row" id="upcomingMatches"></div>
             <p class="sports-empty" id="upcomingEmpty" hidden>No upcoming fixtures are currently available.</p>
         </section>
 
         <section class="sports-section" id="recentSection">
             <div class="sports-section-heading">
-                <div>
-                    <p class="sports-eyebrow">RECENT RESULTS</p>
-                    <h2>Recent matches</h2>
+                <h2>
+                    <svg class="sports-heading-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13 3a9 9 0 0 0-9 9H1l3.9 3.9L9 12H6a7 7 0 1 1 2.1 5l-1.4 1.4A9 9 0 1 0 13 3Zm-1 5v5l4.3 2.5.7-1.2-3.5-2.1V8H12Z"/></svg>
+                    Recent Results
+                </h2>
+                <div class="sports-heading-tools">
+                    <div class="sports-row-arrows" data-row="recentMatches">
+                        <button type="button" class="sports-round-btn" data-dir="-1" aria-label="Scroll recent results left">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4-4.6-4.6z"/></svg>
+                        </button>
+                        <button type="button" class="sports-round-btn" data-dir="1" aria-label="Scroll recent results right">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg>
+                        </button>
+                    </div>
                 </div>
             </div>
-            <div class="sports-match-grid" id="recentMatches"></div>
+            <div class="sports-fixture-row" id="recentMatches"></div>
             <p class="sports-empty" id="recentEmpty" hidden>No recent results are currently available.</p>
         </section>
 
         <section class="sports-section" id="competitionsSection">
             <div class="sports-section-heading">
-                <div>
-                    <p class="sports-eyebrow">BROWSE</p>
-                    <h2>Competitions</h2>
-                </div>
+                <h2><svg class="sports-heading-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19 4h-2V3H7v1H5a2 2 0 0 0-2 2v1a5 5 0 0 0 4.4 5A5 5 0 0 0 11 14.9V18H8v2h8v-2h-3v-3.1a5 5 0 0 0 3.6-2.9A5 5 0 0 0 21 7V6a2 2 0 0 0-2-2ZM5 7V6h2v4a3 3 0 0 1-2-3Zm14 0a3 3 0 0 1-2 3V6h2v1Z"/></svg>Competitions</h2>
             </div>
             <div class="sports-competition-grid" id="competitions"></div>
             <p class="sports-empty" id="competitionsEmpty" hidden>Competition data needs a football-data.org API key.</p>
@@ -77,10 +142,7 @@
 
         <section class="sports-section" id="matchDetailSection" hidden>
             <div class="sports-section-heading">
-                <div>
-                    <p class="sports-eyebrow">MATCH INFORMATION</p>
-                    <h2 id="matchDetailTitle">Match</h2>
-                </div>
+                <h2><svg class="sports-heading-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-6h2v6Zm0-8h-2V7h2v2Z"/></svg><span id="matchDetailTitle">Match</span></h2>
             </div>
             <div class="sports-match-detail" id="matchDetail"></div>
         </section>
@@ -88,10 +150,7 @@
         {% if scorebat_enabled %}
         <section class="sports-section" id="videoSection">
             <div class="sports-section-heading">
-                <div>
-                    <p class="sports-eyebrow">VIDEO HIGHLIGHTS</p>
-                    <h2>ScoreBat highlights</h2>
-                </div>
+                <h2><svg class="sports-heading-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 14H3V5h18v12Zm-5-6-7 4V7l7 4Z"/></svg>ScoreBat Highlights</h2>
                 <span class="sports-data-note">Historical videos · not live streams</span>
             </div>
             <p class="sports-section-copy">The free ScoreBat feed contains older match videos. These highlights are never presented as live broadcasts.</p>
@@ -116,10 +175,7 @@
 
         <section class="sports-section sports-providers" id="providersSection">
             <div class="sports-section-heading">
-                <div>
-                    <p class="sports-eyebrow">WATCH OFFICIALLY</p>
-                    <h2>Official viewing destinations</h2>
-                </div>
+                <h2><svg class="sports-heading-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 14H3V5h18v12Zm-5-6-7 4V7l7 4Z"/></svg>Official Viewing Destinations</h2>
             </div>
             <p class="sports-section-copy">Broadcast rights vary by match and country. HomeFlix does not embed these platforms or claim a match is available there; check each official schedule.</p>
             <div class="sports-provider-grid" id="officialProviders"></div>

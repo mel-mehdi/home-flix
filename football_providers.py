@@ -134,12 +134,15 @@ class FootballDataService:
             matches.extend(self._get('matches', params, cache_seconds=120).get('matches') or [])
             chunk_start = chunk_end
 
+        # Chunks share their boundary day; keep the most recently updated copy of each match
         unique_matches = {}
         for match in matches:
             match_id = match.get('id')
             if match_id is None:
                 unique_matches[f'no-id:{len(unique_matches)}'] = match
-            else:
+                continue
+            existing = unique_matches.get(match_id)
+            if existing is None or (match.get('lastUpdated') or '') >= (existing.get('lastUpdated') or ''):
                 unique_matches[match_id] = match
         return list(unique_matches.values())
 

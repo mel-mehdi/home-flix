@@ -25,6 +25,51 @@ def _score_value(primary: Any, fallback: Any) -> Optional[int]:
     return primary if isinstance(primary, int) else fallback if isinstance(fallback, int) else None
 
 
+# A match still marked scheduled this long after its kickoff time is not listed as upcoming
+_UPCOMING_GRACE = timedelta(minutes=15)
+
+
+def _newest_copies(*match_lists: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Merges football-data.org match lists, keeping the most recently updated copy of each match."""
+    by_id: Dict[Any, Dict[str, Any]] = {}
+    without_id: List[Dict[str, Any]] = []
+    for matches in match_lists:
+        for match in matches:
+            match_id = match.get('id')
+            if match_id is None:
+                without_id.append(match)
+                continue
+            existing = by_id.get(match_id)
+            if existing is None or (match.get('lastUpdated') or '') >= (existing.get('lastUpdated') or ''):
+                by_id[match_id] = match
+    return list(by_id.values()) + without_id
+
+
+def _kicked_off_before(match: Dict[str, Any], moment: datetime) -> bool:
+    """True when the match's kickoff time is known and earlier than `moment`."""
+    kickoff = match.get('kickoff')
+    if not isinstance(kickoff, str):
+        return False
+    try:
+        start = datetime.fromisoformat(kickoff.replace('Z', '+00:00'))
+    except ValueError:
+        return False
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
+    return start < moment
+
+
+def _live_minute(value: Any) -> Optional[int]:
+    """Minute of play reported by the provider (int or digit string), or None when it sent none."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
+
+
 def normalize_football_data_match(match: Dict[str, Any]) -> Dict[str, Any]:
     """Convert football-data.org's v4 match response to HomeFlix's stable model."""
     status = str(match.get('status') or 'UNKNOWN').upper()
@@ -73,6 +118,7 @@ def normalize_football_data_match(match: Dict[str, Any]) -> Dict[str, Any]:
             'UPCOMING' if status in _UPCOMING_STATUSES else 'UNKNOWN'
         ),
         'statusDetail': status,
+        'minute': _live_minute(match.get('minute')) if status in _LIVE_STATUSES else None,
         'score': score,
         'videos': [],
         'playback': {
@@ -111,6 +157,7 @@ def normalize_api_football_match(fixture: Dict[str, Any]) -> Dict[str, Any]:
         'kickoff': record.get('date'),
         'status': status,
         'statusDetail': status_data.get('long') or raw_status,
+        'minute': _live_minute(status_data.get('elapsed')) if status == 'LIVE' else None,
         'score': {
             'home': goals.get('home') if isinstance(goals.get('home'), int) else None,
             'away': goals.get('away') if isinstance(goals.get('away'), int) else None,
@@ -193,6 +240,17 @@ class FootballFixturesService:
         date_from, date_to = self._date_window(window)
         try:
             matches = self.football_data.matches(date_from.isoformat(), date_to.isoformat())
+            # football-data.org sometimes answers a long date range with a saved copy that is hours or a day
+            # old (finished games still "scheduled"). Short ranges come back current, so yesterday to tomorrow
+            # is asked for on its own and its newer copies of those matches win.
+            today = datetime.now(timezone.utc).date()
+            try:
+                around_today = self.football_data.matches(
+                    (today - timedelta(days=1)).isoformat(), (today + timedelta(days=1)).isoformat())
+            except FootballProviderError as exc:
+                logger.info('Using the long-range football-data.org answer only: %s', exc)
+                around_today = []
+            matches = _newest_copies(matches, around_today)
         except FootballProviderError:
             if window != 'live' or not self.api_football.enabled:
                 raise
@@ -225,7 +283,10 @@ class FootballFixturesService:
                             normalized.append(match)
                             seen.add(teams)
         elif window in ('upcoming', 'week'):
-            normalized = [match for match in normalized if match['status'] == 'UPCOMING']
+            # Never list a match whose kickoff has clearly passed, whatever the provider's status says
+            started_by = datetime.now(timezone.utc) - _UPCOMING_GRACE
+            normalized = [match for match in normalized
+                          if match['status'] == 'UPCOMING' and not _kicked_off_before(match, started_by)]
         elif window == 'recent':
             normalized = [match for match in normalized if match['status'] == 'FINISHED']
         return sorted(normalized, key=lambda match: match.get('kickoff') or '')
