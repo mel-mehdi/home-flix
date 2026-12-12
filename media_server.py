@@ -23,7 +23,7 @@ from emnex_api import EmnexAnimeClient, EmnexAnimeError
 from anime_metadata import AnimeMetadataClient, AnimeMetadataError
 import source_health
 import arabic_subtitles
-from football_providers import FootballProviderError
+from football_providers import FootballProviderError, collect_sources
 from football_service import (
     football_fixtures_service,
     match_availability_service,
@@ -961,6 +961,18 @@ def sports_match(match_id):
                            scorebat_enabled=api_config.SCOREBAT_ENABLED)
 
 
+def _football_api(build):
+    """Runs one football API answer: adds the source and fetch time of every dataset it read,
+    and turns a provider failure into its HTTP status."""
+    with collect_sources() as sources:
+        try:
+            payload = build()
+        except FootballProviderError as exc:
+            return {'error': str(exc), 'sources': sources}, exc.status_code
+    payload['sources'] = sources
+    return payload
+
+
 @app.route('/api/sports/provider-registry')
 def api_sports_provider_registry():
     return {'providers': sports_provider_registry()}
@@ -968,61 +980,50 @@ def api_sports_provider_registry():
 
 @app.route('/api/sports/competitions')
 def api_sports_competitions():
-    try:
-        return {'competitions': football_fixtures_service.competitions()}
-    except FootballProviderError as exc:
-        return {'error': str(exc)}, exc.status_code
+    return _football_api(lambda: {'competitions': football_fixtures_service.competitions()})
+
+
+@app.route('/api/sports/competitions/<path:competition_id>/teams')
+def api_sports_competition_teams(competition_id):
+    return _football_api(lambda: {'competitionId': competition_id,
+                                  'teams': football_fixtures_service.teams(competition_id)})
 
 
 @app.route('/api/sports/matches')
 def api_sports_matches():
     window = request.args.get('window', 'upcoming')
-    try:
-        matches = football_fixtures_service.matches(window)
-        return {'window': window, 'matches': matches}
-    except FootballProviderError as exc:
-        return {'error': str(exc)}, exc.status_code
+    return _football_api(lambda: {'window': window, 'matches': football_fixtures_service.matches(window)})
 
 
 @app.route('/api/sports/live')
 def api_sports_live():
-    try:
-        return {'matches': live_score_service.live_matches()}
-    except FootballProviderError as exc:
-        return {'error': str(exc)}, exc.status_code
+    return _football_api(lambda: {'matches': live_score_service.live_matches()})
 
 
 @app.route('/api/sports/videos')
 def api_sports_videos():
     if not api_config.SCOREBAT_ENABLED:
         return {'error': 'ScoreBat highlights are turned off (SCOREBAT_ENABLED=false).'}, 404
-    try:
-        return {
-            'videos': video_provider_service.videos(),
-            'provider': 'scorebat',
-            'contentType': 'historical_highlights',
-            'isLive': False,
-        }
-    except FootballProviderError as exc:
-        return {'error': str(exc)}, exc.status_code
+    return _football_api(lambda: {
+        'videos': video_provider_service.videos(),
+        'provider': 'scorebat',
+        'contentType': 'historical_highlights',
+        'isLive': False,
+    })
 
 
 @app.route('/api/sports/matches/<path:match_id>')
 def api_sports_match(match_id):
-    try:
+    def build():
         match = football_fixtures_service.match(match_id)
         match['playback'] = match_availability_service.availability(match)
         return match
-    except FootballProviderError as exc:
-        return {'error': str(exc)}, exc.status_code
+    return _football_api(build)
 
 
 @app.route('/api/sports/standings/<path:competition_id>')
 def api_sports_standings(competition_id):
-    try:
-        return football_fixtures_service.standings(competition_id)
-    except FootballProviderError as exc:
-        return {'error': str(exc)}, exc.status_code
+    return _football_api(lambda: football_fixtures_service.standings(competition_id))
 
 
 @app.route('/api/anime/browse')

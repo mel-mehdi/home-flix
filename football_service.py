@@ -120,6 +120,9 @@ def normalize_football_data_match(match: Dict[str, Any]) -> Dict[str, Any]:
         'statusDetail': status,
         'minute': _live_minute(match.get('minute')) if status in _LIVE_STATUSES else None,
         'score': score,
+        'source': 'football-data',
+        'lastUpdated': match.get('lastUpdated'),
+        'events': _football_data_events(match),
         'videos': [],
         'playback': {
             'available': False,
@@ -158,6 +161,9 @@ def normalize_api_football_match(fixture: Dict[str, Any]) -> Dict[str, Any]:
         'status': status,
         'statusDetail': status_data.get('long') or raw_status,
         'minute': _live_minute(status_data.get('elapsed')) if status == 'LIVE' else None,
+        'source': 'api-football',
+        'lastUpdated': None,
+        'events': [],
         'score': {
             'home': goals.get('home') if isinstance(goals.get('home'), int) else None,
             'away': goals.get('away') if isinstance(goals.get('away'), int) else None,
@@ -173,6 +179,84 @@ def normalize_api_football_match(fixture: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _event(event_type: str, minute: Any, team: Dict[str, Any], player: Any,
+           detail: Optional[str] = None, extra_minute: Any = None) -> Dict[str, Any]:
+    return {
+        'type': event_type,
+        'detail': detail,
+        'minute': minute if isinstance(minute, int) else None,
+        'extraMinute': extra_minute if isinstance(extra_minute, int) else None,
+        'teamId': (team or {}).get('id'),
+        'teamName': (team or {}).get('name'),
+        'playerName': player if isinstance(player, str) else None,
+    }
+
+
+def _football_data_events(match: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Goals, cards and substitutions; football-data.org sends them only on plans that include them."""
+    events = []
+    for goal in match.get('goals') or []:
+        events.append(_event('goal', goal.get('minute'), goal.get('team'),
+                             (goal.get('scorer') or {}).get('name'), goal.get('type'), goal.get('injuryTime')))
+    for booking in match.get('bookings') or []:
+        events.append(_event('card', booking.get('minute'), booking.get('team'),
+                             (booking.get('player') or {}).get('name'), booking.get('card')))
+    for change in match.get('substitutions') or []:
+        events.append(_event('substitution', change.get('minute'), change.get('team'),
+                             (change.get('playerIn') or {}).get('name'), 'in'))
+    return sorted(events, key=lambda event: (event['minute'] is None, event['minute'] or 0, event['extraMinute'] or 0))
+
+
+def normalize_api_football_events(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """API-Football fixture events in the same shape as football-data.org's."""
+    kinds = {'Goal': 'goal', 'Card': 'card', 'subst': 'substitution', 'Var': 'var'}
+    normalized = []
+    for event in events or []:
+        if not isinstance(event, dict):
+            continue
+        timing = event.get('time') or {}
+        normalized.append(_event(
+            kinds.get(event.get('type'), str(event.get('type') or 'other').lower()),
+            timing.get('elapsed'), event.get('team'), (event.get('player') or {}).get('name'),
+            event.get('detail'), timing.get('extra'),
+        ))
+    return normalized
+
+
+def normalize_football_data_team(team: Dict[str, Any], competition_id: Any = None) -> Dict[str, Any]:
+    raw_id = team.get('id')
+    return {
+        'id': f'football-data:{raw_id}' if raw_id is not None else None,
+        'provider': 'football-data',
+        'competitionId': competition_id,
+        'name': team.get('name') or 'Unknown team',
+        'shortName': team.get('shortName'),
+        'tla': team.get('tla'),
+        'crest': team.get('crest'),
+        'venue': team.get('venue'),
+        'founded': team.get('founded') if isinstance(team.get('founded'), int) else None,
+        'lastUpdated': team.get('lastUpdated'),
+    }
+
+
+def normalize_api_football_team(item: Dict[str, Any], competition_id: Any = None) -> Dict[str, Any]:
+    team = item.get('team') or {}
+    venue = item.get('venue') or {}
+    raw_id = team.get('id')
+    return {
+        'id': f'api-football:{raw_id}' if raw_id is not None else None,
+        'provider': 'api-football',
+        'competitionId': competition_id,
+        'name': team.get('name') or 'Unknown team',
+        'shortName': team.get('code') or team.get('name'),
+        'tla': team.get('code'),
+        'crest': team.get('logo'),
+        'venue': venue.get('name'),
+        'founded': team.get('founded') if isinstance(team.get('founded'), int) else None,
+        'lastUpdated': None,
+    }
+
+
 def _normalize_api_team(team: Dict[str, Any]) -> Dict[str, Any]:
     return {
         'id': team.get('id'),
@@ -183,10 +267,26 @@ def _normalize_api_team(team: Dict[str, Any]) -> Dict[str, Any]:
 
 
 class FootballFixturesService:
+    # Yesterday-to-tomorrow carries live scores: one football-data.org call a minute at most
+    LIVE_TTL = 60
+
     def __init__(self, football_data: Optional[FootballDataService] = None,
                  api_football: Optional[APIFootballProvider] = None):
         self.football_data = football_data or FootballDataService()
         self.api_football = api_football or APIFootballProvider()
+
+    def teams(self, competition_id: str) -> List[Dict[str, Any]]:
+        """Teams of one competition, as its provider lists them."""
+        if competition_id.startswith('api-football:'):
+            parts = competition_id.split(':')
+            if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
+                raise FootballProviderError('Invalid competition identifier', 400)
+            return [normalize_api_football_team(item, competition_id)
+                    for item in self.api_football.teams(int(parts[1]), int(parts[2]))]
+        if not competition_id.isdigit():
+            raise FootballProviderError('Invalid competition identifier', 400)
+        payload = self.football_data.teams(int(competition_id))
+        return [normalize_football_data_team(team, competition_id) for team in payload.get('teams') or []]
 
     def competitions(self) -> List[Dict[str, Any]]:
         try:
@@ -246,7 +346,8 @@ class FootballFixturesService:
             today = datetime.now(timezone.utc).date()
             try:
                 around_today = self.football_data.matches(
-                    (today - timedelta(days=1)).isoformat(), (today + timedelta(days=1)).isoformat())
+                    (today - timedelta(days=1)).isoformat(), (today + timedelta(days=1)).isoformat(),
+                    cache_seconds=self.LIVE_TTL)
             except FootballProviderError as exc:
                 logger.info('Using the long-range football-data.org answer only: %s', exc)
                 around_today = []
@@ -301,7 +402,7 @@ class FootballFixturesService:
             details = self.api_football.match_details(int(raw_id))
             match = normalize_api_football_match(details['fixture'])
             match.update({
-                'events': details['events'],
+                'events': normalize_api_football_events(details['events']),
                 'lineups': details['lineups'],
                 'statistics': details['statistics'],
             })

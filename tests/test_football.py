@@ -104,7 +104,7 @@ class FootballNormalizationTests(unittest.TestCase):
         fresh = dict(stale, status='FINISHED', lastUpdated='2026-12-11T23:25:02Z',
                      score={'fullTime': {'home': 1, 'away': 3}})
         provider = Mock()
-        provider.matches.side_effect = lambda date_from, date_to: (
+        provider.matches.side_effect = lambda date_from, date_to, **_options: (
             [fresh] if (date_from, date_to) == ('2026-12-11', '2026-12-13') else [stale])
         service = FootballFixturesService(football_data=provider, api_football=Mock(enabled=False))
 
@@ -163,7 +163,8 @@ class FootballNormalizationTests(unittest.TestCase):
                 'goals': {'home': 1, 'away': 0},
                 'league': {'id': 39, 'name': 'Example League'},
             },
-            'events': [{'type': 'Goal'}],
+            'events': [{'type': 'Goal', 'detail': 'Normal Goal', 'time': {'elapsed': 23, 'extra': None},
+                        'team': {'id': 1, 'name': 'Home FC'}, 'player': {'name': 'A. Striker'}}],
             'lineups': [{'team': {'name': 'Home FC'}}],
             'statistics': [{'team': {'name': 'Home FC'}}],
         }
@@ -172,7 +173,10 @@ class FootballNormalizationTests(unittest.TestCase):
         match = service.match('api-football:42')
 
         self.assertEqual(match['status'], 'LIVE')
-        self.assertEqual(match['events'], [{'type': 'Goal'}])
+        self.assertEqual(match['events'], [{
+            'type': 'goal', 'detail': 'Normal Goal', 'minute': 23, 'extraMinute': None,
+            'teamId': 1, 'teamName': 'Home FC', 'playerName': 'A. Striker',
+        }])
         self.assertEqual(match['lineups'][0]['team']['name'], 'Home FC')
         self.assertEqual(match['statistics'][0]['team']['name'], 'Home FC')
         self.assertFalse(match['playback']['available'])

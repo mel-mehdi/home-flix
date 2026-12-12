@@ -49,6 +49,7 @@ All HomeFlix pages and `/api/` endpoints follow the existing sign-in requirement
 | `/sports/match/<provider:id>` | Match details |
 | `/api/sports/provider-registry` | Provider status, supported content and permissions |
 | `/api/sports/competitions` | Competition list |
+| `/api/sports/competitions/<competition_id>/teams` | Teams of one competition (football-data.org id, or `api-football:<league>:<season>`) |
 | `/api/sports/matches?window=live\|upcoming\|recent\|week` | Normalized fixtures/results |
 | `/api/sports/live` | Normalized live scores, with optional API-Football fallback |
 | `/api/sports/matches/<provider:id>` | Match information and honest playback availability |
@@ -56,8 +57,14 @@ All HomeFlix pages and `/api/` endpoints follow the existing sign-in requirement
 | `/api/sports/videos` | ScoreBat historical video feed |
 
 The normalized match response contains `id`, `homeTeam`, `awayTeam`, `competition`,
-`kickoff`, `status`, `score`, `videos`, and `playback`. A fixture or score alone never
-sets `playback.available`.
+`kickoff`, `status`, `statusDetail`, `minute`, `score`, `events`, `source`, `lastUpdated`,
+`videos`, and `playback`. A fixture or score alone never sets `playback.available`.
+`events` (goals, cards, substitutions) is empty on football-data.org's free plan, which
+does not include them; API-Football match details fill it when that provider is enabled.
+
+Every football API answer also carries `sources`: one entry per dataset it read, with
+`provider`, `dataset`, `fetchedAt` (UTC) and `stale`. `stale: true` means the provider
+failed or its quota was reached, and the last good copy was served; `error` says why.
 
 ## Provider eligibility
 
@@ -77,14 +84,36 @@ players or claim match-level availability.
 
 ## Caching and failures
 
-- Competitions and standings are cached for six hours.
-- Fixtures are cached for two minutes; match details for five minutes. Date windows
-  longer than football-data.org's 10-day limit are split into non-overlapping chunks.
-- ScoreBat's free feed is cached for six hours.
-- API-Football results are cached for 30 minutes and additionally use the shared daily
-  request budget.
-- Requests have the existing HomeFlix timeout. Transient 5xx responses from
-  football-data.org are retried once; rate-limit responses are not retried.
+All provider calls go through one path in `football_providers.py`:
+
+| Dataset | Cached for | Last good copy kept for |
+| --- | --- | --- |
+| Competitions, teams | 24 hours | 7 days |
+| Standings | 1 hour | 24 hours |
+| 14-day match window (upcoming and recent) | 15 minutes | 6 hours |
+| Yesterday to tomorrow (live scores) | 1 minute | 6 hours |
+| One match | 2 minutes | 1 hour |
+| API-Football live fixtures, events, lineups | 30 minutes | 6 hours |
+| ScoreBat feed | 6 hours | not kept |
+
+- **Rate limit.** football-data.org's free plan allows 10 calls a minute; HomeFlix never
+  makes more. When the provider answers 429, its `X-RequestCounter-Reset` header is
+  honoured and no call is made before then. API-Football keeps its shared daily budget
+  of 80 calls, checked before every attempt.
+- **Shared requests.** When several visitors ask for the same data at once, one upstream
+  call answers them all.
+- **Retries.** Network errors, 5xx and 429 are retried up to 3 times (API-Football: 2,
+  since each attempt spends budget) with growing waits, never more than 6 seconds in
+  all. Other 4xx answers are not retried.
+- **Last good copy.** When a provider fails or a quota is reached, the last good answer
+  is served and marked `stale` in `sources`, instead of an error.
+- **Freshness.** football-data.org sometimes answers a long date range with an old saved
+  copy. Yesterday-to-tomorrow is fetched on its own as well, the most recently updated
+  copy of each match wins, and a match is never listed as upcoming once its kickoff is
+  15 minutes past.
+- **Health.** `/api/sports/provider-registry` shows each data provider's `health`
+  (`ok`, `degraded`, `down` or `unused`, last success and last error) and rate-limit use.
+  The cache, saved copies and health live in the HomeFlix process and reset on restart.
 - Missing credentials and upstream errors are returned explicitly from API routes and
   shown as an unavailable-data state rather than preventing HomeFlix startup.
 - ScoreBat upstream HTTP failures remain gateway errors, include the upstream status,
