@@ -53,6 +53,7 @@ class SlidingWindowLimiter:
         self._calls: deque = deque()
         self._blocked_until = 0.0
         self._lock = threading.Lock()
+        self.total = 0  # calls made since start; tells a caller whether it caused one
 
     def acquire(self, max_wait: float) -> bool:
         """Takes a slot, waiting up to `max_wait` seconds for one; False when none frees up in time."""
@@ -65,6 +66,7 @@ class SlidingWindowLimiter:
                 wait = self._blocked_until - now
                 if wait <= 0 and len(self._calls) < self.limit:
                     self._calls.append(now)
+                    self.total += 1
                     return True
                 if wait <= 0:
                     wait = self._calls[0] + self.window - now
@@ -157,6 +159,14 @@ class _LastGoodStore:
 
 provider_health = ProviderHealth()
 _last_good = _LastGoodStore()
+# The database copy of every answer (football_store.FootballStore), set by football_service for the
+# app. None keeps everything in memory (tests).
+snapshot_store = None
+# Saved answers are served for this long when the provider fails, whatever the dataset
+SNAPSHOT_MAX_AGE = 7 * 86400
+# A request the provider answered 404 (e.g. standings of a finished tournament) isn't repeated for this long
+NOT_AVAILABLE_SECONDS = 6 * 3600
+_not_available: Dict[str, float] = {}
 # football-data.org's free plan allows 10 calls a minute
 football_data_limiter = SlidingWindowLimiter(limit=10, window=60.0)
 _key_locks: Dict[str, threading.Lock] = {}
@@ -209,30 +219,73 @@ def reset_provider_state() -> None:
     cache_manager.clear('football_data')
     cache_manager.clear('api_football')
     _last_good.reset()
+    _not_available.clear()
     provider_health.reset()
     football_data_limiter.reset()
 
 
+def _snapshot(full_key: str) -> Optional[Dict[str, Any]]:
+    if snapshot_store is None:
+        return None
+    try:
+        return snapshot_store.load_snapshot(full_key)
+    except Exception:  # the database must never break the sports pages
+        logger.warning('Could not read a saved football answer')
+        return None
+
+
+def _save_snapshot(full_key: str, provider: str, dataset: str, payload: Any, fetched_at: str) -> None:
+    if snapshot_store is None:
+        return
+    try:
+        snapshot_store.save_snapshot(full_key, provider, dataset, payload, fetched_at)
+    except Exception:
+        logger.warning('Could not save a football answer')
+
+
 def _cached_dataset(provider: str, cache_name: str, key: str, ttl: int, max_stale: float,
                     dataset: str, loader) -> Any:
-    """Cache hit, or one upstream call per key at a time, or the last good copy when that fails."""
+    """The freshest answer that keeps within the provider's limits:
+
+    1. this process's cache, while it is within `ttl`;
+    2. the database copy, while it is within `ttl` (after a restart, no call is needed);
+    3. one upstream call per key at a time, saved in memory and in the database;
+    4. when that call fails or a limit is reached: the last good copy, from memory or the
+       database (up to SNAPSHOT_MAX_AGE), marked stale in `sources`.
+    """
+    full_key = f'{cache_name}:{key}'
     hit = cache_manager.get(cache_name, key, ttl)
     if hit is None:
-        with _key_lock(f'{cache_name}:{key}'):
+        with _key_lock(full_key):
             hit = cache_manager.get(cache_name, key, ttl)  # another thread may have just fetched it
             if hit is None:
-                try:
-                    payload = loader()
-                except FootballProviderError as exc:
-                    saved = _last_good.get(f'{cache_name}:{key}', max_stale)
-                    if saved is None:
-                        raise
-                    logger.info('%s failed (%s); serving the copy fetched at %s', provider, exc, saved[1])
-                    _note_source(provider, dataset, saved[1], stale=True, error=str(exc))
-                    return saved[0]
-                hit = (payload, _utc_now_iso())
-                cache_manager.set(cache_name, key, hit)
-                _last_good.put(f'{cache_name}:{key}', *hit)
+                refused_at = _not_available.get(full_key)
+                if refused_at is not None and time.monotonic() - refused_at < NOT_AVAILABLE_SECONDS:
+                    raise FootballProviderError(f'{provider} has no {dataset} for this request', 404)
+                saved = _snapshot(full_key)
+                if saved is not None and saved['age'] < ttl:
+                    hit = (saved['payload'], saved['fetchedAt'])
+                    cache_manager.set(cache_name, key, hit)
+                    _last_good.put(full_key, *hit)
+                else:
+                    try:
+                        payload = loader()
+                    except FootballProviderError as exc:
+                        if exc.status_code == 404:
+                            _not_available[full_key] = time.monotonic()
+                            raise
+                        last = _last_good.get(full_key, max_stale)
+                        if last is None and saved is not None and saved['age'] <= max(max_stale, SNAPSHOT_MAX_AGE):
+                            last = (saved['payload'], saved['fetchedAt'])
+                        if last is None:
+                            raise
+                        logger.info('%s failed (%s); serving the copy fetched at %s', provider, exc, last[1])
+                        _note_source(provider, dataset, last[1], stale=True, error=str(exc))
+                        return last[0]
+                    hit = (payload, _utc_now_iso())
+                    cache_manager.set(cache_name, key, hit)
+                    _last_good.put(full_key, *hit)
+                    _save_snapshot(full_key, provider, dataset, *hit)
     payload, fetched_at = hit
     _note_source(provider, dataset, fetched_at)
     return payload
@@ -361,6 +414,9 @@ class FootballDataService:
     STANDINGS_TTL = 3600
     MATCHES_TTL = 900
     MATCH_TTL = 120
+    # One competition's season fixtures or results, and its top scorers (Competitions page)
+    COMPETITION_MATCHES_TTL = 1800
+    SCORERS_TTL = 3 * 3600
 
     def _get(self, path: str, params: Optional[Dict[str, Any]] = None,
              cache_seconds: int = 300, max_stale: float = 6 * 3600) -> Dict[str, Any]:
@@ -442,11 +498,11 @@ class FootballDataService:
     def competition_matches(self, competition_id: int, status: str) -> List[Dict[str, Any]]:
         """The season's matches of one competition with these statuses (e.g. 'SCHEDULED,TIMED')."""
         return self._get(f'competitions/{competition_id}/matches', {'status': status},
-                         cache_seconds=self.MATCHES_TTL).get('matches') or []
+                         cache_seconds=self.COMPETITION_MATCHES_TTL).get('matches') or []
 
     def scorers(self, competition_id: int, limit: int = 10) -> Dict[str, Any]:
         return self._get(f'competitions/{competition_id}/scorers', {'limit': limit},
-                         cache_seconds=self.STANDINGS_TTL, max_stale=86400)
+                         cache_seconds=self.SCORERS_TTL, max_stale=86400)
 
 
 class ScoreBatProvider:

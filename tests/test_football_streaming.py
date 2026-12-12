@@ -29,6 +29,11 @@ SOON = (datetime.utcnow() + timedelta(hours=3)).replace(microsecond=0).isoformat
 NOTE = 'Rights-holder test contract, 2026-12-12'
 
 
+import football_providers  # noqa: E402
+
+# Tests never read or write the saved provider answers in homeflix.db
+football_providers.snapshot_store = None
+
 class StreamingTestCase(unittest.TestCase):
     def setUp(self):
         engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)

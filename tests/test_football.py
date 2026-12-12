@@ -22,6 +22,11 @@ from football_service import (
 from utils import cache_manager
 
 
+import football_providers  # noqa: E402
+
+# Tests never read or write the saved provider answers in homeflix.db
+football_providers.snapshot_store = None
+
 class FootballNormalizationTests(unittest.TestCase):
     def test_live_fixture_is_normalized_without_playback(self):
         match = normalize_football_data_match({

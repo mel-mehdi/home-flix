@@ -1742,6 +1742,17 @@ body.sports-dialog-open {
     margin: 0;
 }
 
+.sports-cd-saved {
+    margin: 0 0 12px;
+    padding: 8px 12px;
+    border-left: 3px solid #f59e0b;
+    border-radius: var(--hf-radius-sm, 6px);
+    background: rgba(245, 158, 11, .08);
+    color: #e8d3a8;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
 .sports-cd-group {
     margin: 18px 0 8px;
     color: var(--hf-text-2, #B3B3B3);

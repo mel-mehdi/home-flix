@@ -5,6 +5,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+import football_providers
 from football_providers import (
     APIFootballProvider,
     FIFAProvider,
@@ -275,10 +276,11 @@ def _normalize_api_team(team: Dict[str, Any]) -> Dict[str, Any]:
 class FootballFixturesService:
     # Yesterday-to-tomorrow carries live scores: one football-data.org call a minute at most
     LIVE_TTL = 60
-    # Team counts for the competition cards are fetched in the background, slowly enough
-    # to leave most of football-data.org's 10 calls a minute to visitors
-    TEAM_COUNT_PAUSE_SECONDS = 20
-    TEAM_COUNT_RETRY_SECONDS = 600
+    # The Competitions page's data (teams, standings, scorers, fixtures, results) is kept saved
+    # by a background job: one call at most every 20 seconds, only while fewer than half of
+    # football-data.org's 10 calls a minute are in use, a round every 10 minutes
+    WARM_PAUSE_SECONDS = 20
+    WARM_ROUND_SECONDS = 600
 
     def __init__(self, football_data: Optional[FootballDataService] = None,
                  api_football: Optional[APIFootballProvider] = None,
@@ -287,8 +289,9 @@ class FootballFixturesService:
         self.api_football = api_football or APIFootballProvider()
         # Saved copies in the database; None (tests) keeps everything in memory
         self.store = store
-        self._team_count_lock = threading.Lock()
-        self._team_count_started = 0.0
+        self._warm_lock = threading.Lock()
+        self._warm_started = False
+        self._warmed_once = set()  # (competition, dataset) of finished seasons: fetched once
 
     # -- saved copies -------------------------------------------------------
 
@@ -358,7 +361,7 @@ class FootballFixturesService:
         self._save('competitions', 'football-data', 'competitions', fetched,
                    self.store.save_competitions if self.store else None, competitions)
         competitions = self._with_team_counts(competitions)
-        self._count_teams_later(competitions)
+        self._keep_competitions_saved()
         return competitions
 
     def _with_team_counts(self, competitions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -371,32 +374,60 @@ class FootballFixturesService:
             enriched.append({**item, 'teamCount': counts.get(key)})
         return enriched
 
-    def _count_teams_later(self, competitions: List[Dict[str, Any]]) -> None:
-        """Fetches, in the background, the team list of each competition whose count isn't saved yet."""
-        missing = [str(item['id']) for item in competitions
-                   if item.get('teamCount') is None and isinstance(item.get('id'), int)]
-        if self.store is None or not missing:
+    def _keep_competitions_saved(self) -> None:
+        """Starts, once, the background job that keeps every competition's tabs saved."""
+        if self.store is None:
             return
-        with self._team_count_lock:
-            if time.monotonic() - self._team_count_started < self.TEAM_COUNT_RETRY_SECONDS \
-                    and self._team_count_started:
+        with self._warm_lock:
+            if self._warm_started:
                 return
-            self._team_count_started = time.monotonic()
+            self._warm_started = True
 
         def run() -> None:
-            for competition_id in missing:
+            while True:
+                try:
+                    self._save_competitions_round()
+                except Exception as exc:  # a background job: log and go on
+                    logger.info('Saving competition data paused: %s', exc)
+                time.sleep(self.WARM_ROUND_SECONDS)
+
+        threading.Thread(target=run, name='football-competitions', daemon=True).start()
+
+    def _save_competitions_round(self) -> None:
+        """One pass: each dataset is fetched only when its saved copy is older than its cache time."""
+        today = datetime.now(timezone.utc).date().isoformat()
+        for item in self.football_data.competitions():
+            competition_id = item.get('id')
+            if not isinstance(competition_id, int):
+                continue
+            key = str(competition_id)
+            ended = ((item.get('currentSeason') or {}).get('endDate') or '9999') < today
+            jobs = [
+                ('teams', lambda: self.teams(key)),
+                ('standings', lambda: self.football_data.standings(competition_id)),
+                ('scorers', lambda: self.scorers(key)),
+                ('recent', lambda: self.competition_matches(key, 'recent')),
+            ]
+            if not ended:
+                jobs.append(('upcoming', lambda: self.competition_matches(key, 'upcoming')))
+            for name, job in jobs:
+                if (key, name) in self._warmed_once:
+                    continue
                 # Visitors come first: wait while half of this minute's calls are already used
                 for _ in range(30):
                     if football_data_limiter.used() < football_data_limiter.limit // 2:
                         break
-                    time.sleep(self.TEAM_COUNT_PAUSE_SECONDS / 2)
+                    time.sleep(self.WARM_PAUSE_SECONDS / 2)
+                calls_before = football_data_limiter.total
                 try:
-                    self.teams(competition_id)
-                except Exception as exc:  # a background job: log and go on
-                    logger.info('Team count for competition %s not fetched: %s', competition_id, exc)
-                time.sleep(self.TEAM_COUNT_PAUSE_SECONDS)
-
-        threading.Thread(target=run, name='football-team-counts', daemon=True).start()
+                    job()
+                except Exception as exc:
+                    logger.info('Competition %s %s not saved: %s', key, name, exc)
+                else:
+                    if ended:  # a finished season no longer changes
+                        self._warmed_once.add((key, name))
+                if football_data_limiter.total != calls_before:
+                    time.sleep(self.WARM_PAUSE_SECONDS)
 
     def competition_matches(self, competition_id: str, kind: str, limit: int = 10) -> List[Dict[str, Any]]:
         """The next (kind='upcoming') or latest (kind='recent') matches of one competition."""
@@ -513,6 +544,10 @@ class FootballFixturesService:
                 'matches', 'football-data', 'matches',
                 lambda: self.store.load_matches(date_from, date_to), exc)
         else:
+            if window == 'live' and fetched and all(entry.get('stale') for entry in fetched):
+                # A saved copy can't tell which matches are being played now
+                raise FootballProviderError(
+                    'Live scores are unavailable right now: the football data provider limit was reached', 503)
             normalized = [normalize_football_data_match(match) for match in matches]
             self._save('matches', 'football-data', 'matches', fetched,
                        self.store.save_matches if self.store else None, normalized)
@@ -649,7 +684,10 @@ class MatchAvailabilityService:
         return self.registry.availability(match, country)
 
 
-football_fixtures_service = FootballFixturesService(store=FootballStore())
+_football_store = FootballStore()
+# Every provider answer is also saved in the database (served after restarts and when limits are reached)
+football_providers.snapshot_store = _football_store
+football_fixtures_service = FootballFixturesService(store=_football_store)
 live_score_service = LiveScoreService(football_fixtures_service)
 video_provider_service = VideoProviderService()
 match_availability_service = MatchAvailabilityService()

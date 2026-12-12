@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from database import (
+    FootballApiSnapshot,
     FootballCompetition,
     FootballCompetitionTeam,
     FootballMatch,
@@ -284,6 +285,27 @@ class FootballStore:
             return {competition_id: count for competition_id, count in rows}
 
         return self._run('count teams', work, {})
+
+    # -- provider answers -----------------------------------------------------
+
+    def load_snapshot(self, key: str) -> Optional[Dict[str, Any]]:
+        """{'payload', 'fetchedAt', 'age'} of the saved answer for a provider request, or None."""
+        def work(session) -> Optional[Dict[str, Any]]:
+            row = session.get(FootballApiSnapshot, key[:255])
+            if row is None:
+                return None
+            return {'payload': row.payload, 'fetchedAt': utc_iso(row.fetched_at),
+                    'age': (datetime.utcnow() - row.fetched_at).total_seconds()}
+
+        return self._run('read a saved answer', work)
+
+    def save_snapshot(self, key: str, provider: str, dataset: str, payload: Any, fetched_at: str) -> None:
+        def work(session) -> None:
+            session.merge(FootballApiSnapshot(
+                cache_key=key[:255], provider=provider, dataset=dataset[:40], payload=payload,
+                fetched_at=parse_utc(fetched_at) or datetime.utcnow()))
+
+        self._run('save an answer', work)
 
     # -- sync log -----------------------------------------------------------
 

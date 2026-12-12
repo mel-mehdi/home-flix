@@ -408,6 +408,20 @@ class FootballStream(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+class FootballApiSnapshot(Base):
+    """The last good answer to each football provider request (standings, scorers, fixtures...).
+
+    Read after a restart, and whenever the provider fails or its request limit is reached.
+    """
+    __tablename__ = 'football_api_snapshots'
+
+    cache_key = Column(String(255), primary_key=True)
+    provider = Column(String(40), nullable=False)
+    dataset = Column(String(40), nullable=False)
+    payload = Column(JSON, nullable=False)
+    fetched_at = Column(DateTime, nullable=False, index=True)
+
+
 class FootballSyncLog(Base):
     """One line per save of provider data, or per provider failure that fell back to saved data."""
     __tablename__ = 'football_sync_log'

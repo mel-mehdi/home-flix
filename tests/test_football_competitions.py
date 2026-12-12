@@ -3,7 +3,7 @@
 Provider answers are mocks; the store uses an in-memory SQLite database.
 """
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 
 from sqlalchemy import create_engine
@@ -15,6 +15,11 @@ from football_providers import FootballProviderError
 from football_service import FootballFixturesService
 from football_store import FootballStore
 
+
+import football_providers  # noqa: E402
+
+# Tests never read or write the saved provider answers in homeflix.db
+football_providers.snapshot_store = None
 
 def fixture(match_id, kickoff, status='TIMED', score=None):
     return {'id': match_id, 'status': status, 'utcDate': kickoff,
@@ -111,3 +116,79 @@ class TeamCountTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SavedAnswerTests(unittest.TestCase):
+    """Every provider answer is also saved in the database and served from there when needed."""
+
+    def setUp(self):
+        from config import api_config
+        engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+        Base.metadata.create_all(engine)
+        self.store = FootballStore(session_factory=sessionmaker(bind=engine), save_interval=0)
+        football_providers.reset_provider_state()
+        for patcher in (patch.object(football_providers, 'snapshot_store', self.store),
+                        patch.object(api_config, 'FOOTBALL_DATA_API_KEY', 'test-key'),
+                        patch.object(football_providers.time, 'sleep')):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(football_providers.reset_provider_state)
+
+    @staticmethod
+    def answer(status=200, payload=None):
+        response = Mock(status_code=status, headers={})
+        response.json.return_value = payload or {}
+        if status >= 400:
+            response.raise_for_status.side_effect = football_providers.requests.HTTPError(response=response)
+        return response
+
+    def standings(self):
+        return football_providers.FootballDataService().standings(2021)
+
+    def test_after_a_restart_a_recent_saved_answer_needs_no_call(self):
+        table = {'standings': [{'type': 'TOTAL', 'table': [{'position': 1, 'team': {'name': 'Arsenal'}}]}]}
+        with patch.object(football_providers.requests, 'get', return_value=self.answer(payload=table)) as get:
+            self.standings()
+            football_providers.reset_provider_state()  # a restart: memory is empty, the database is not
+            again = self.standings()
+        self.assertEqual(get.call_count, 1)
+        self.assertEqual(again, table)
+
+    def test_limit_reached_serves_the_saved_answer_marked_stale(self):
+        table = {'standings': [{'type': 'TOTAL', 'table': [{'position': 1, 'team': {'name': 'Arsenal'}}]}]}
+        old = (datetime.utcnow() - timedelta(days=2)).replace(microsecond=0).isoformat() + 'Z'
+        self.store.save_snapshot("football_data:competitions/2021/standings?[]", 'football-data', 'standings',
+                                 table, old)
+        with patch.object(football_providers.requests, 'get', return_value=self.answer(429)):
+            with football_providers.collect_sources() as sources:
+                served = self.standings()
+        self.assertEqual(served, table)
+        self.assertTrue(sources[0]['stale'])
+        self.assertEqual(sources[0]['fetchedAt'], old)
+
+    def test_nothing_saved_and_limit_reached_is_a_429(self):
+        with patch.object(football_providers.requests, 'get', return_value=self.answer(429)):
+            with self.assertRaises(FootballProviderError) as raised:
+                self.standings()
+        self.assertEqual(raised.exception.status_code, 429)
+
+    def test_a_404_is_not_asked_again(self):
+        with patch.object(football_providers.requests, 'get', return_value=self.answer(404)) as get:
+            for _ in range(3):
+                with self.assertRaises(FootballProviderError) as raised:
+                    football_providers.FootballDataService().standings(2018)
+                self.assertEqual(raised.exception.status_code, 404)
+        self.assertEqual(get.call_count, 1)
+
+    def test_live_scores_are_never_a_saved_copy(self):
+        provider = Mock()
+
+        def stale_matches(*_args, **_kwargs):
+            football_providers.note_source('football-data', 'matches', '2026-12-10T10:00:00Z', stale=True,
+                                           error='request limit reached')
+            return [fixture(1, '2026-12-12T11:30:00Z', 'IN_PLAY', {'home': 1, 'away': 0})]
+        provider.matches.side_effect = stale_matches
+        service = FootballFixturesService(football_data=provider, api_football=Mock(enabled=False))
+        with self.assertRaises(FootballProviderError) as raised:
+            service.matches('live')
+        self.assertEqual(raised.exception.status_code, 503)

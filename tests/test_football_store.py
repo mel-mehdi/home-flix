@@ -13,6 +13,11 @@ from football_service import FootballFixturesService, normalize_football_data_ma
 from football_store import FootballStore
 
 
+import football_providers  # noqa: E402
+
+# Tests never read or write the saved provider answers in homeflix.db
+football_providers.snapshot_store = None
+
 def raw_match(match_id, kickoff, status='TIMED', updated='2026-12-11T10:00:00Z', score=None, goals=None):
     return {'id': match_id, 'status': status, 'utcDate': kickoff, 'lastUpdated': updated,
             'homeTeam': {'id': 1, 'name': 'Home FC'}, 'awayTeam': {'id': 2, 'name': 'Away FC'},

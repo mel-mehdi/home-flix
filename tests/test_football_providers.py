@@ -25,6 +25,11 @@ from football_service import (
 )
 
 
+import football_providers  # noqa: E402
+
+# Tests never read or write the saved provider answers in homeflix.db
+football_providers.snapshot_store = None
+
 def _response(status=200, payload=None, headers=None):
     response = Mock()
     response.status_code = status

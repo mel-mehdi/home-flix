@@ -673,19 +673,50 @@
             competitionState.cache.set(key, getJson(COMPETITION_TABS[tab].url(competition.id)));
         }
         let content;
+        let retryIn = 0;
         try {
-            content = COMPETITION_TABS[tab].render(await competitionState.cache.get(key), competition);
+            const payload = await competitionState.cache.get(key);
+            content = withSavedCopyNote(COMPETITION_TABS[tab].render(payload, competition), payload);
         } catch (error) {
             competitionState.cache.delete(key);
-            content = createPanelMessage(
-                error.status === 404 ? COMPETITION_TABS[tab].unavailable
-                    : `This couldn't load right now${error.message ? ` (${error.message})` : ''}.`,
-                error.status === 404 ? null : () => selectCompetitionTab(tab));
+            if (error.status === 404) {
+                content = createPanelMessage(COMPETITION_TABS[tab].unavailable);
+            } else if (error.status === 429) {
+                // Nothing saved yet and the free plan's 10 requests a minute are used up: try again by itself
+                retryIn = 20;
+                content = createPanelMessage(
+                    'The football data provider allows 10 requests a minute and they are used up. ' +
+                    `Trying again in ${retryIn} seconds…`, () => selectCompetitionTab(tab));
+            } else {
+                content = createPanelMessage(
+                    `This couldn't load right now${error.message ? ` (${error.message})` : ''}.`,
+                    () => selectCompetitionTab(tab));
+            }
         }
         // The visitor may have switched tab or competition while this loaded
         if (competitionState.current !== competition || competitionState.tab !== tab) return;
         panel.removeAttribute('aria-busy');
         panel.replaceChildren(content);
+        if (retryIn) {
+            window.setTimeout(() => {
+                if (competitionState.current === competition && competitionState.tab === tab) selectCompetitionTab(tab);
+            }, retryIn * 1000);
+        }
+    }
+
+    // A saved copy (the provider failed or its limit was reached) says so, with when it was fetched
+    function withSavedCopyNote(content, payload) {
+        const stale = (payload && Array.isArray(payload.sources) ? payload.sources : []).filter(source => source.stale);
+        if (!stale.length) return content;
+        const times = stale.map(source => new Date(source.fetchedAt)).filter(date => !Number.isNaN(date.getTime()));
+        const oldest = times.length ? new Date(Math.min(...times)) : null;
+        const note = document.createElement('p');
+        note.className = 'sports-cd-saved';
+        note.textContent = `Saved copy${oldest ? ` from ${formatKickoff(oldest.toISOString())}` : ''}. ` +
+            'The football data provider is busy right now; this updates by itself.';
+        const wrap = document.createElement('div');
+        wrap.append(note, content);
+        return wrap;
     }
 
     function createPanelSkeleton(tab) {

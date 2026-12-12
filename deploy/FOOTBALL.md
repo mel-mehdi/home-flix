@@ -140,6 +140,14 @@ All provider calls go through one path in `football_providers.py`:
   of date, so `/api/sports/live` reports the provider's error instead.
 - A database error is logged and never breaks the sports pages.
 - `/api/sports/provider-registry` shows each data provider's `lastSync`.
+- Every football-data.org and API-Football answer is also saved in the
+  `football_api_snapshots` table. After a restart a saved answer still within its cache
+  time is used without a call; when the provider fails or the 10-calls-a-minute limit is
+  reached, the last saved answer (up to 7 days old) is shown, marked as a saved copy.
+  Live scores are never shown from a saved copy. A 404 isn't asked again for 6 hours.
+- A background job keeps each competition's teams, standings, scorers, fixtures and
+  results saved: one call at most every 20 seconds, only while fewer than half of the
+  minute's calls are used, a round every 10 minutes. Finished seasons are fetched once.
 - `teamCount` on each competition comes from its saved team list. Missing lists are
   fetched in the background, one every 20 seconds and only while fewer than half of
   football-data.org's 10 calls a minute are in use; until then the card shows no count.
