@@ -287,6 +287,139 @@ class SubtitleTrack(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+
+# ---------------------------------------------------------------------------
+# Football (football_store.py). Ids are HomeFlix ids such as 'football-data:2021';
+# times are naive UTC. Rows are copies of provider data, kept so the sports pages
+# still work after a restart or while a provider is down.
+# ---------------------------------------------------------------------------
+
+class FootballCompetition(Base):
+    __tablename__ = 'football_competitions'
+
+    id = Column(String(64), primary_key=True)
+    provider = Column(String(40), nullable=False, index=True)
+    name = Column(String(255), nullable=False)
+    code = Column(String(20))
+    area = Column(String(120))
+    emblem = Column(String(500))
+    season_start = Column(String(10))
+    season_end = Column(String(10))
+    data = Column(JSON, nullable=False)  # the normalized competition as the API returns it
+    synced_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class FootballTeam(Base):
+    __tablename__ = 'football_teams'
+
+    id = Column(String(64), primary_key=True)
+    provider = Column(String(40), nullable=False, index=True)
+    name = Column(String(255), nullable=False)
+    short_name = Column(String(120))
+    tla = Column(String(10))
+    crest = Column(String(500))
+    venue = Column(String(255))
+    founded = Column(Integer)
+    provider_updated_at = Column(String(32))
+    synced_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class FootballCompetitionTeam(Base):
+    """Which teams a competition lists (a team can play in several)."""
+    __tablename__ = 'football_competition_teams'
+
+    competition_id = Column(String(64), primary_key=True)
+    team_id = Column(String(64), primary_key=True, index=True)
+
+
+class FootballMatch(Base):
+    __tablename__ = 'football_matches'
+
+    id = Column(String(64), primary_key=True)
+    provider = Column(String(40), nullable=False)
+    competition_id = Column(String(64), index=True)
+    competition_name = Column(String(255))
+    home_team_id = Column(String(64), index=True)
+    away_team_id = Column(String(64), index=True)
+    home_team_name = Column(String(255))
+    away_team_name = Column(String(255))
+    kickoff = Column(DateTime, index=True)
+    status = Column(String(20), nullable=False)          # UPCOMING, LIVE, FINISHED or UNKNOWN
+    status_detail = Column(String(40))
+    minute = Column(Integer)
+    score_home = Column(Integer)
+    score_away = Column(Integer)
+    provider_updated_at = Column(String(32))             # the provider's lastUpdated, when it sends one
+    data = Column(JSON, nullable=False)                  # the normalized match, without events
+    synced_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        Index('idx_football_match_status_kickoff', 'status', 'kickoff'),
+    )
+
+
+class FootballMatchEvent(Base):
+    __tablename__ = 'football_match_events'
+
+    id = Column(Integer, primary_key=True)
+    match_id = Column(String(64), nullable=False, index=True)
+    event_type = Column(String(20), nullable=False)      # goal, card, substitution, var
+    detail = Column(String(80))
+    minute = Column(Integer)
+    extra_minute = Column(Integer)
+    team_id = Column(String(64))
+    team_name = Column(String(255))
+    player_name = Column(String(255))
+
+
+class FootballStreamProvider(Base):
+    """A source of football video HomeFlix may point to. Filled and managed from Phase 4 on."""
+    __tablename__ = 'football_stream_providers'
+
+    id = Column(String(40), primary_key=True)            # e.g. 'uefa-tv'
+    name = Column(String(120), nullable=False)
+    provider_type = Column(String(30), nullable=False)   # official_link, official_embed, authorized_feed
+    website_url = Column(String(500))
+    terms_url = Column(String(500))
+    enabled = Column(Boolean, nullable=False, default=False)
+    notes = Column(Text)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class FootballStream(Base):
+    """One way to watch one match. Shown only once authorization_status is 'verified' (Phase 4)."""
+    __tablename__ = 'football_streams'
+
+    id = Column(Integer, primary_key=True)
+    match_id = Column(String(64), nullable=False, index=True)
+    provider_id = Column(String(40), nullable=False, index=True)
+    playback_type = Column(String(30), nullable=False)   # official_external, official_embed, authorized_hls, authorized_dash
+    playback_url = Column(Text, nullable=False)
+    availability_countries = Column(JSON)                # ISO country codes; empty or null means worldwide
+    language = Column(String(10))
+    authorization_status = Column(String(20), nullable=False, default='pending')  # pending, verified, rejected, expired
+    authorization_note = Column(Text)                    # who authorized it and where that is written
+    starts_at = Column(DateTime)
+    expires_at = Column(DateTime)
+    created_by = Column(Integer)                         # users.id of the admin who added it
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class FootballSyncLog(Base):
+    """One line per save of provider data, or per provider failure that fell back to saved data."""
+    __tablename__ = 'football_sync_log'
+
+    id = Column(Integer, primary_key=True)
+    provider = Column(String(40), nullable=False, index=True)
+    dataset = Column(String(40), nullable=False)
+    status = Column(String(10), nullable=False)          # ok, stale, failed
+    items = Column(Integer, nullable=False, default=0)
+    error = Column(String(500))
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
+
+
 # Database setup with optimized connection pooling
 engine = create_engine(
     db_config.URL,

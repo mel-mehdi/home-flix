@@ -166,12 +166,25 @@ _sources: ContextVar[Optional[List[Dict[str, Any]]]] = ContextVar('football_sour
 
 @contextmanager
 def collect_sources():
-    """Collects the source of every dataset read inside the block (provider, fetch time, stale)."""
+    """Collects the source of every dataset read inside the block (provider, fetch time, stale).
+
+    Blocks can be nested: what an inner block collects is also added to the outer one.
+    """
+    outer = _sources.get()
     token = _sources.set([])
     try:
         yield _sources.get()
     finally:
+        inner = _sources.get() or []
         _sources.reset(token)
+        if outer is not None:
+            outer.extend(entry for entry in inner if entry not in outer)
+
+
+def note_source(provider: str, dataset: str, fetched_at: str, stale: bool = False,
+                error: Optional[str] = None) -> None:
+    """Records where a dataset came from, for the `sources` list of the current API answer."""
+    _note_source(provider, dataset, fetched_at, stale, error)
 
 
 def _note_source(provider: str, dataset: str, fetched_at: str, stale: bool = False,

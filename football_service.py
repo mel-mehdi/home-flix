@@ -11,8 +11,11 @@ from football_providers import (
     SNRTProvider,
     ScoreBatProvider,
     UEFATVProvider,
+    collect_sources,
+    note_source,
     provider_registry,
 )
+from football_store import FootballStore
 
 logger = logging.getLogger(__name__)
 
@@ -271,12 +274,59 @@ class FootballFixturesService:
     LIVE_TTL = 60
 
     def __init__(self, football_data: Optional[FootballDataService] = None,
-                 api_football: Optional[APIFootballProvider] = None):
+                 api_football: Optional[APIFootballProvider] = None,
+                 store: Optional[FootballStore] = None):
         self.football_data = football_data or FootballDataService()
         self.api_football = api_football or APIFootballProvider()
+        # Saved copies in the database; None (tests) keeps everything in memory
+        self.store = store
+
+    # -- saved copies -------------------------------------------------------
+
+    def _save(self, key: str, provider: str, dataset: str, fetched: List[Dict[str, Any]],
+              save, items: List[Dict[str, Any]]) -> None:
+        """Saves freshly fetched data, at most once a minute per key. A stale copy is only logged."""
+        if self.store is None or not items:
+            return
+        stale = [entry for entry in fetched if entry.get('stale')]
+        if not self.store.due(f'{"stale" if stale else "save"}:{key}'):
+            return
+        if stale:
+            self.store.log_sync(provider, dataset, 'stale', len(items), stale[0].get('error'))
+            return
+        self.store.log_sync(provider, dataset, 'ok', save(items))
+
+    def _from_store(self, key: str, provider: str, dataset: str, load, exc: FootballProviderError):
+        """The saved copy when a provider fails; the provider's error when there is none."""
+        if self.store is None or exc.status_code in (400, 404):
+            raise exc
+        saved = load()
+        if not saved:
+            raise exc
+        items = saved if isinstance(saved, list) else [saved]
+        saved_at = min((item.get('savedAt') for item in items if item.get('savedAt')), default=None)
+        note_source('database', dataset, saved_at, stale=True, error=str(exc))
+        if self.store.due(f'failed:{key}'):
+            self.store.log_sync(provider, dataset, 'failed', len(items), str(exc))
+        logger.info('%s failed (%s); serving %s saved %s', provider, exc, dataset, saved_at)
+        return saved
+
+    # -- data ---------------------------------------------------------------
 
     def teams(self, competition_id: str) -> List[Dict[str, Any]]:
         """Teams of one competition, as its provider lists them."""
+        provider = 'api-football' if competition_id.startswith('api-football:') else 'football-data'
+        try:
+            with collect_sources() as fetched:
+                teams = self._fetch_teams(competition_id)
+        except FootballProviderError as exc:
+            return self._from_store(f'teams:{competition_id}', provider, 'teams',
+                                    lambda: self.store.load_teams(competition_id), exc)
+        self._save(f'teams:{competition_id}', provider, 'teams', fetched,
+                   lambda items: self.store.save_teams(competition_id, items), teams)
+        return teams
+
+    def _fetch_teams(self, competition_id: str) -> List[Dict[str, Any]]:
         if competition_id.startswith('api-football:'):
             parts = competition_id.split(':')
             if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
@@ -289,6 +339,17 @@ class FootballFixturesService:
         return [normalize_football_data_team(team, competition_id) for team in payload.get('teams') or []]
 
     def competitions(self) -> List[Dict[str, Any]]:
+        try:
+            with collect_sources() as fetched:
+                competitions = self._fetch_competitions()
+        except FootballProviderError as exc:
+            return self._from_store('competitions', 'football-data', 'competitions',
+                                    self.store.load_competitions if self.store else list, exc)
+        self._save('competitions', 'football-data', 'competitions', fetched,
+                   self.store.save_competitions if self.store else None, competitions)
+        return competitions
+
+    def _fetch_competitions(self) -> List[Dict[str, Any]]:
         try:
             competitions = self.football_data.competitions()
         except FootballProviderError:
@@ -339,27 +400,36 @@ class FootballFixturesService:
     def matches(self, window: str = 'upcoming') -> List[Dict[str, Any]]:
         date_from, date_to = self._date_window(window)
         try:
-            matches = self.football_data.matches(date_from.isoformat(), date_to.isoformat())
-            # football-data.org sometimes answers a long date range with a saved copy that is hours or a day
-            # old (finished games still "scheduled"). Short ranges come back current, so yesterday to tomorrow
-            # is asked for on its own and its newer copies of those matches win.
-            today = datetime.now(timezone.utc).date()
-            try:
-                around_today = self.football_data.matches(
-                    (today - timedelta(days=1)).isoformat(), (today + timedelta(days=1)).isoformat(),
-                    cache_seconds=self.LIVE_TTL)
-            except FootballProviderError as exc:
-                logger.info('Using the long-range football-data.org answer only: %s', exc)
-                around_today = []
-            matches = _newest_copies(matches, around_today)
-        except FootballProviderError:
-            if window != 'live' or not self.api_football.enabled:
-                raise
-            return [
-                normalize_api_football_match(fixture)
-                for fixture in self.api_football.live_fixtures()
-            ]
-        normalized = [normalize_football_data_match(match) for match in matches]
+            with collect_sources() as fetched:
+                matches = self.football_data.matches(date_from.isoformat(), date_to.isoformat())
+                # football-data.org sometimes answers a long date range with a saved copy that is hours or a
+                # day old (finished games still "scheduled"). Short ranges come back current, so yesterday to
+                # tomorrow is asked for on its own and its newer copies of those matches win.
+                today = datetime.now(timezone.utc).date()
+                try:
+                    around_today = self.football_data.matches(
+                        (today - timedelta(days=1)).isoformat(), (today + timedelta(days=1)).isoformat(),
+                        cache_seconds=self.LIVE_TTL)
+                except FootballProviderError as exc:
+                    logger.info('Using the long-range football-data.org answer only: %s', exc)
+                    around_today = []
+                matches = _newest_copies(matches, around_today)
+        except FootballProviderError as exc:
+            if window == 'live':
+                # A saved live score would be out of date: live scores come from a provider or not at all
+                if not self.api_football.enabled:
+                    raise
+                return [
+                    normalize_api_football_match(fixture)
+                    for fixture in self.api_football.live_fixtures()
+                ]
+            normalized = self._from_store(
+                'matches', 'football-data', 'matches',
+                lambda: self.store.load_matches(date_from, date_to), exc)
+        else:
+            normalized = [normalize_football_data_match(match) for match in matches]
+            self._save('matches', 'football-data', 'matches', fetched,
+                       self.store.save_matches if self.store else None, normalized)
         if window == 'live':
             normalized = [match for match in normalized if match['status'] == 'LIVE']
             if self.api_football.enabled:
@@ -398,8 +468,19 @@ class FootballFixturesService:
             raise FootballProviderError('Unsupported match identifier', 404)
         if not raw_id.isdigit():
             raise FootballProviderError('Invalid match identifier', 400)
+        try:
+            with collect_sources() as fetched:
+                match = self._fetch_match(provider, int(raw_id))
+        except FootballProviderError as exc:
+            return self._from_store(f'match:{provider_match_id}', provider, 'match',
+                                    lambda: self.store.load_match(provider_match_id), exc)
+        self._save(f'match:{provider_match_id}', provider, 'match', fetched,
+                   self.store.save_matches if self.store else None, [match])
+        return match
+
+    def _fetch_match(self, provider: str, raw_id: int) -> Dict[str, Any]:
         if provider == 'api-football':
-            details = self.api_football.match_details(int(raw_id))
+            details = self.api_football.match_details(raw_id)
             match = normalize_api_football_match(details['fixture'])
             match.update({
                 'events': normalize_api_football_events(details['events']),
@@ -407,7 +488,7 @@ class FootballFixturesService:
                 'statistics': details['statistics'],
             })
             return match
-        match = self.football_data.match(int(raw_id))
+        match = self.football_data.match(raw_id)
         if not match:
             raise FootballProviderError('Match not found', 404)
         return normalize_football_data_match(match)
@@ -487,11 +568,17 @@ class MatchAvailabilityService:
         }
 
 
-football_fixtures_service = FootballFixturesService()
+football_fixtures_service = FootballFixturesService(store=FootballStore())
 live_score_service = LiveScoreService(football_fixtures_service)
 video_provider_service = VideoProviderService()
 match_availability_service = MatchAvailabilityService()
 
 
 def sports_provider_registry() -> List[Dict[str, Any]]:
-    return provider_registry()
+    providers = provider_registry()
+    store = football_fixtures_service.store
+    if store is not None:
+        for provider in providers:
+            if provider.get('id') in ('football-data', 'api-football'):
+                provider['lastSync'] = store.last_sync(provider['id'])
+    return providers

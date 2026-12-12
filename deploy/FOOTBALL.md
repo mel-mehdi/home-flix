@@ -114,6 +114,32 @@ All provider calls go through one path in `football_providers.py`:
 - **Health.** `/api/sports/provider-registry` shows each data provider's `health`
   (`ok`, `degraded`, `down` or `unused`, last success and last error) and rate-limit use.
   The cache, saved copies and health live in the HomeFlix process and reset on restart.
+## Saved data (database)
+
+`football_store.py` keeps copies of provider data in the HomeFlix database, in tables
+`init_db()` creates on start (SQLite or PostgreSQL; no migration step):
+
+| Table | Holds |
+| --- | --- |
+| `football_competitions` | Competitions, with the provider's full record |
+| `football_teams`, `football_competition_teams` | Teams, and which competitions list them |
+| `football_matches` | Matches: teams, kickoff, status, score, the provider's `lastUpdated` |
+| `football_match_events` | Goals, cards and substitutions, when a provider sends them |
+| `football_stream_providers` | Video sources (empty until Phase 4) |
+| `football_streams` | One way to watch one match; starts `pending`, shown only once verified (Phase 4) |
+| `football_sync_log` | One line per save (`ok`), per stale copy (`stale`) and per fallback (`failed`) |
+
+- Data is saved when it is fetched, at most once a minute per dataset. A match is never
+  overwritten by a copy with an older `lastUpdated`.
+- When a provider fails and the in-memory copy is gone (after a restart, or older than its
+  limit), matches, competitions, teams and match details come from the database, with
+  `sources` entries `provider: "database"`, `stale: true` and the provider's error.
+- Live scores never come from the database: a saved score of a match in progress is out
+  of date, so `/api/sports/live` reports the provider's error instead.
+- A database error is logged and never breaks the sports pages.
+- `/api/sports/provider-registry` shows each data provider's `lastSync`.
+- Saved matches are not deleted yet; the table grows by roughly a thousand matches a month.
+
 - Missing credentials and upstream errors are returned explicitly from API routes and
   shown as an unavailable-data state rather than preventing HomeFlix startup.
 - ScoreBat upstream HTTP failures remain gateway errors, include the upstream status,
