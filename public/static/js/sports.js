@@ -645,7 +645,7 @@
     function trustedOfficialUrl(value) {
         try {
             const parsed = new URL(value);
-            const hosts = ['plus.fifa.com', 'www.plus.fifa.com', 'uefa.tv', 'www.uefa.tv', 'snrtlive.ma', 'www.snrtlive.ma'];
+            const hosts = ['www.fifa.com', 'www.dazn.com', 'plus.fifa.com', 'www.plus.fifa.com', 'uefa.tv', 'www.uefa.tv', 'snrtlive.ma', 'www.snrtlive.ma'];
             return parsed.protocol === 'https:' && hosts.includes(parsed.hostname.toLowerCase()) ? parsed.href : null;
         } catch (_error) {
             return null;

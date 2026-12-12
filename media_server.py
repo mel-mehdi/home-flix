@@ -24,6 +24,7 @@ from anime_metadata import AnimeMetadataClient, AnimeMetadataError
 import source_health
 import arabic_subtitles
 from football_providers import FootballProviderError, collect_sources
+from football_streaming import StreamValidationError, stream_admin, streaming_registry, viewer_country
 from football_service import (
     football_fixtures_service,
     match_availability_service,
@@ -31,7 +32,7 @@ from football_service import (
     sports_provider_registry,
     video_provider_service,
 )
-from functools import lru_cache
+from functools import lru_cache, wraps
 from typing import List, Dict, Any, Optional
 from urllib.parse import urlparse, quote, urlencode
 
@@ -96,6 +97,22 @@ def _user_db() -> DatabaseService:
     return DatabaseService(user_id=g.get('user_id') if has_request_context() else None)
 
 
+def _admin_usernames():
+    return {name.strip().lower() for name in server_config.ADMIN_USERNAMES.split(',') if name.strip()}
+
+
+def admin_required(view):
+    """Only usernames listed in ADMIN_USERNAMES; JSON writes only (a cross-site form can't send JSON)."""
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if not g.get('is_admin'):
+            return jsonify({'error': 'admin only'}), 403
+        if request.method in ('POST', 'PATCH', 'PUT') and not request.is_json:
+            return jsonify({'error': 'send JSON'}), 415
+        return view(*args, **kwargs)
+    return wrapper
+
+
 @app.before_request
 def require_login():
     if request.path.startswith(_PUBLIC_PATHS) or request.path == _CRON_SYNC_PATH:
@@ -106,6 +123,7 @@ def require_login():
             user = db_service.get_user(user_id)
         if user:
             g.user_id, g.username = user.id, user.username
+            g.is_admin = user.username.lower() in _admin_usernames()
             return None
         session.clear()  # the account was deleted
     if request.method == 'GET' and not request.path.startswith('/api/'):
@@ -975,7 +993,16 @@ def _football_api(build):
 
 @app.route('/api/sports/provider-registry')
 def api_sports_provider_registry():
-    return {'providers': sports_provider_registry()}
+    return {
+        'providers': sports_provider_registry(),
+        'streamingProviders': [provider.get_provider_information() for provider in streaming_registry.providers()],
+    }
+
+
+@app.route('/api/sports/playback/<match_id>')
+def api_sports_playback(match_id):
+    """Verified ways to watch one match for this viewer's country, or the no-stream message."""
+    return match_availability_service.availability({'id': match_id}, viewer_country(request.headers))
 
 
 @app.route('/api/sports/competitions')
@@ -1016,7 +1043,7 @@ def api_sports_videos():
 def api_sports_match(match_id):
     def build():
         match = football_fixtures_service.match(match_id)
-        match['playback'] = match_availability_service.availability(match)
+        match['playback'] = match_availability_service.availability(match, viewer_country(request.headers))
         return match
     return _football_api(build)
 
@@ -1024,6 +1051,57 @@ def api_sports_match(match_id):
 @app.route('/api/sports/standings/<path:competition_id>')
 def api_sports_standings(competition_id):
     return _football_api(lambda: football_fixtures_service.standings(competition_id))
+
+
+def _admin_call(action):
+    try:
+        return action()
+    except StreamValidationError as exc:
+        return {'error': str(exc)}, 400
+    except LookupError:
+        return {'error': 'not found'}, 404
+
+
+def _json_body():
+    body = request.get_json(silent=True)
+    return body if isinstance(body, dict) else {}
+
+
+@app.route('/api/admin/football/providers', methods=['GET', 'POST'])
+@admin_required
+def api_admin_football_providers():
+    if request.method == 'POST':
+        return _admin_call(lambda: (stream_admin.create_provider(_json_body()), 201))
+    return {'providers': stream_admin.list_providers()}
+
+
+@app.route('/api/admin/football/providers/<provider_id>', methods=['PATCH'])
+@admin_required
+def api_admin_football_provider(provider_id):
+    return _admin_call(lambda: stream_admin.update_provider(provider_id, _json_body()))
+
+
+@app.route('/api/admin/football/streams', methods=['GET', 'POST'])
+@admin_required
+def api_admin_football_streams():
+    if request.method == 'POST':
+        return _admin_call(lambda: (stream_admin.create_stream(_json_body(), g.get('user_id')), 201))
+    return {'streams': stream_admin.list_streams(request.args.get('matchId'), viewer_country(request.headers))}
+
+
+@app.route('/api/admin/football/streams/<int:stream_id>', methods=['PATCH', 'DELETE'])
+@admin_required
+def api_admin_football_stream(stream_id):
+    if request.method == 'DELETE':
+        return _admin_call(lambda: (stream_admin.delete_stream(stream_id), ('', 204))[1])
+    return _admin_call(lambda: stream_admin.update_stream(stream_id, _json_body()))
+
+
+@app.route('/api/admin/football/sync-log')
+@admin_required
+def api_admin_football_sync_log():
+    store = football_fixtures_service.store
+    return {'entries': store.recent_syncs(100) if store else []}
 
 
 @app.route('/api/anime/browse')

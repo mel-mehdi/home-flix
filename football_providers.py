@@ -618,9 +618,10 @@ class APIFootballProvider:
 
 
 class FIFAProvider:
+    # FIFA+ moved into DAZN in May-June 2026; FIFA's page explains how to watch it there
     id = 'fifa-plus'
-    name = 'FIFA+'
-    url = 'https://www.plus.fifa.com/'
+    name = 'FIFA+ on DAZN'
+    url = 'https://www.fifa.com/en/dazn'
 
 
 class UEFATVProvider:
@@ -695,10 +696,11 @@ def provider_registry() -> List[Dict[str, Any]]:
             'playbackMode': 'official_link_only',
             'geographicRestrictions': 'Match availability varies by territory and rights.',
             'embeddingPermission': 'not_verified_external_link_only',
-            'attributionRequirements': 'Link to FIFA+; no HomeFlix embedding.',
-            'termsUrl': 'https://www.plus.fifa.com/',
+            'attributionRequirements': 'Link to FIFA+ on DAZN; no HomeFlix embedding.',
+            'termsUrl': 'https://www.fifa.com/en/dazn',
             'enabled': True,
-            'reason': 'Official destination only; no authorized embed/API was verified.',
+            'reason': ('FIFA+ moved into DAZN in 2026; FIFA says its free content stays free there. '
+                       'Official destination only; DAZN offers no public streaming API.'),
         },
         {
             'id': UEFATVProvider.id,

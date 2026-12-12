@@ -54,6 +54,11 @@ class APIConfig:
 
     # Request timeout in seconds
     REQUEST_TIMEOUT: int = 10
+
+    # Optional: checks that an official YouTube video is embeddable and from an approved channel
+    YOUTUBE_API_KEY: str = os.getenv('YOUTUBE_API_KEY', '')
+    # Approved official channel ids (comma-separated, e.g. a league's or federation's own channel)
+    FOOTBALL_YOUTUBE_CHANNEL_IDS: str = os.getenv('FOOTBALL_YOUTUBE_CHANNEL_IDS', '')
     
     # Max retries for failed requests
     MAX_RETRIES: int = 3
@@ -92,6 +97,8 @@ class ServerConfig:
     PASSWORD: str = os.getenv('HOMEFLIX_PASSWORD', '')
     # Signs the login cookie; empty = a new random key each start (everyone signs in again)
     SECRET_KEY: str = os.getenv('FLASK_SECRET_KEY', '')
+    # Usernames (comma-separated) that may manage football stream providers and streams
+    ADMIN_USERNAMES: str = os.getenv('ADMIN_USERNAMES', '')
     
     # Static folder paths
     CSS_FOLDER: str = 'public/css'

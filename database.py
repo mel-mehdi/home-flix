@@ -381,6 +381,7 @@ class FootballStreamProvider(Base):
     provider_type = Column(String(30), nullable=False)   # official_link, official_embed, authorized_feed
     website_url = Column(String(500))
     terms_url = Column(String(500))
+    allowed_hosts = Column(JSON)                         # hosts its playback URLs may use
     enabled = Column(Boolean, nullable=False, default=False)
     notes = Column(Text)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -441,6 +442,7 @@ def init_db():
     """Initialize the database with all tables and indexes"""
     Base.metadata.create_all(bind=engine)
     _add_user_columns()
+    _add_missing_columns({FootballStreamProvider: ['allowed_hosts']})
     print("✅ Database initialized successfully with optimized indexes")
 
 
@@ -465,6 +467,19 @@ def _add_user_columns():
             conn.execute(text(f'DROP INDEX IF EXISTS {old_index}'))
         for index in model.__table__.indexes:
             index.create(bind=engine, checkfirst=True)
+
+
+def _add_missing_columns(columns_by_model):
+    """Adds nullable columns created after their table (create_all leaves existing tables alone)."""
+    for model, names in columns_by_model.items():
+        table = model.__tablename__
+        existing = {column['name'] for column in inspect(engine).get_columns(table)}
+        for name in names:
+            if name in existing:
+                continue
+            column_type = model.__table__.columns[name].type.compile(dialect=engine.dialect)
+            with engine.begin() as conn:
+                conn.execute(text(f'ALTER TABLE {table} ADD COLUMN {name} {column_type}'))
 
 
 def get_db():

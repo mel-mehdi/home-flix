@@ -545,27 +545,20 @@ class VideoProviderService:
 
 
 class MatchAvailabilityService:
-    """Only providers with a verified match-specific embed can mark playback available."""
+    """Playback for a match: only streams an admin verified and football_streaming.authorize() accepts."""
 
-    def availability(self, match: Dict[str, Any]) -> Dict[str, Any]:
-        message = (
-            'No authorized live stream is available through HomeFlix for this match.'
-            if match.get('status') in ('LIVE', 'UPCOMING')
-            else 'No authorized replay is available through HomeFlix for this match.'
-        )
-        return {
-            'available': False,
-            'type': None,
-            'provider': None,
-            'url': None,
-            'embedAllowed': False,
-            'message': message,
-            'officialViewingLinks': [
-                {'provider': 'fifa-plus', 'name': FIFAProvider.name, 'url': FIFAProvider.url},
-                {'provider': 'uefa-tv', 'name': UEFATVProvider.name, 'url': UEFATVProvider.url},
-                {'provider': 'snrt-live', 'name': SNRTProvider.name, 'url': SNRTProvider.url},
-            ],
-        }
+    def __init__(self, registry=None):
+        self._registry = registry
+
+    @property
+    def registry(self):
+        if self._registry is None:
+            from football_streaming import streaming_registry
+            self._registry = streaming_registry
+        return self._registry
+
+    def availability(self, match: Dict[str, Any], country: Optional[str] = None) -> Dict[str, Any]:
+        return self.registry.availability(match, country)
 
 
 football_fixtures_service = FootballFixturesService(store=FootballStore())
@@ -575,7 +568,8 @@ match_availability_service = MatchAvailabilityService()
 
 
 def sports_provider_registry() -> List[Dict[str, Any]]:
-    providers = provider_registry()
+    providers = [provider for provider in provider_registry()
+                 if provider.get('type') != 'official_viewing_link']  # listed by streamingProviders
     store = football_fixtures_service.store
     if store is not None:
         for provider in providers:

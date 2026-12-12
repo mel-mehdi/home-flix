@@ -145,14 +145,56 @@ All provider calls go through one path in `football_providers.py`:
 - ScoreBat upstream HTTP failures remain gateway errors, include the upstream status,
   and show an official ScoreBat link in the page rather than an empty success state.
 
-## Free live video
+## Watching matches (streaming providers)
 
-HomeFlix currently has **no verified, match-specific, authorized live embed**. UEFA.tv
-offers selected free live content on its own platform, subject to registration and
-territory rights; viewers are sent to its official destination to check the match.
-FIFA+ and SNRT are also external destinations only until their match availability and
-embedding permissions can be verified. ScoreBat's free feed is historical highlights,
-not live video.
+None of the official providers offers HomeFlix a public streaming API, so HomeFlix never
+fetches, builds or guesses a stream URL. `football_streaming.py` defines the providers and
+the check every stream must pass; an admin records each way to watch a match.
+
+| Provider | Kind | Playback it allows |
+| --- | --- | --- |
+| FIFA+ on DAZN (`fifa-plus`) | Official link | Links to `www.fifa.com` or `www.dazn.com` pages. FIFA+ moved into DAZN in 2026; FIFA says its free content stays free. |
+| UEFA.tv (`uefa-tv`) | Official link | Links to `uefa.tv` pages |
+| SNRT Live / Arryadia (`snrt-live`) | Official link | Links to `snrtlive.ma` pages |
+| Official YouTube channels (`youtube-official`) | Official embed | A league's or federation's own video, embedded from `youtube-nocookie.com` or linked |
+| Authorized feeds (added by an admin) | Authorized feed | HLS (`.m3u8`) or DASH (`.mpd`) on the hosts its rights-holder supplied |
+
+Each provider follows one contract: `get_available_events`, `get_event_details`,
+`check_availability`, `get_playback_options` and `get_provider_information`. A playback
+option carries `providerId`, `providerName`, `eventId`, `playbackType`
+(`official_external`, `official_embed`, `authorized_hls`, `authorized_dash`),
+`playbackUrl`, `availabilityCountries`, `language`, `authorizationStatus` and `expiresAt`.
+
+**The check (`authorize`).** A stream is shown only when all of these hold, on every request:
+
+1. its provider is turned on and allows that playback type;
+2. an admin marked it `verified` and wrote who authorized it (`authorizationNote`);
+3. it has not expired; HLS and DASH streams must have an expiry;
+4. its URL is https on one of the provider's hosts (HLS `.m3u8`, DASH `.mpd`);
+5. the viewer's country is on its list, or the list is empty (worldwide). The country
+   comes from Cloudflare's `CF-IPCountry` header, only on requests that came through
+   Cloudflare; when it is unknown, only worldwide streams are shown.
+
+With `YOUTUBE_API_KEY` set, a YouTube video can be verified only if YouTube says it is
+public, embeddable and on a channel in `FOOTBALL_YOUTUBE_CHANNEL_IDS`. The list starts
+empty: add only channel ids you have checked are the official league or federation's own.
+
+When no stream passes, the match's `playback` says
+"No free authorized stream is currently available for this match." with the official
+providers' links, and no watch button is offered.
+
+**Admins.** Usernames in `ADMIN_USERNAMES` may use these routes (JSON only):
+
+| Route | Use |
+| --- | --- |
+| `GET/POST /api/admin/football/providers` | List providers; add an authorized-feed provider (off until turned on) |
+| `PATCH /api/admin/football/providers/<id>` | Turn a provider on or off, edit notes; for added providers also name, links and hosts |
+| `GET/POST /api/admin/football/streams` | List streams (`?matchId=`) with whether each is shown and why not; add one (starts `pending`) |
+| `PATCH/DELETE /api/admin/football/streams/<id>` | Change, verify, reject or remove a stream |
+| `GET /api/admin/football/sync-log` | The last 100 data saves and fallbacks |
+
+Viewers read `GET /api/sports/playback/<match_id>`; match details include the same
+`playback` block. `/api/sports/provider-registry` lists data and streaming providers.
 
 The provider adapters and route behavior are covered with mocked tests. The official
 ScoreBat free-feed endpoint returned HTTP 403 to the integration environment; HomeFlix
