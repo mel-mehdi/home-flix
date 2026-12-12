@@ -51,8 +51,8 @@
         bottom.appendChild(genres);
         meta.appendChild(bottom);
 
-        image.appendChild(meta);
         root.appendChild(image);
+        root.appendChild(meta);
         return root;
     }
 

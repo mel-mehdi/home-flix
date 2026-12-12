@@ -87,6 +87,7 @@ function filterByType(type) {
     const allRows = document.querySelectorAll('.content-row');
     
     if (type === 'all') {
+        stopFilteredScroll();
         // Remove filtered container if it exists
         const filteredContainer = document.querySelector('.filtered-content-row');
         if (filteredContainer) {
@@ -297,21 +298,96 @@ function removeGenreFilterIndicator() {
     }
 }
 
+// ---------- Movies / TV Shows / genre grid: scrolling near the bottom loads the next page (same as the anime page) ----------
+const FILTER_SCROLL_MARGIN = 600; // the next page starts loading when the bottom of the grid is this many px below the screen
+const filterScroll = {
+    loading: false,   // a page is being fetched
+    hasMore: false,   // the server has another page for the current filter
+    loadNext: null,   // loads the next page of the current filter
+    request: 0,       // a newer filter click wins over a slow older answer
+    observed: null    // the marker the observer is watching
+};
+
+// Status line and invisible marker under the grid; reaching the marker loads the next page
+function filteredScrollFooterHtml() {
+    return `
+                <p class="filtered-scroll-status" id="filtered-scroll-status" aria-live="polite"></p>
+                <div class="filtered-scroll-sentinel" id="filtered-scroll-sentinel" aria-hidden="true"></div>`;
+}
+
+function setFilteredScrollStatus(text) {
+    const status = document.getElementById('filtered-scroll-status');
+    if (status) status.textContent = text;
+}
+
+function filteredGridNearBottom() {
+    const sentinel = document.getElementById('filtered-scroll-sentinel');
+    return Boolean(sentinel && sentinel.offsetParent !== null)
+        && sentinel.getBoundingClientRect().top < window.innerHeight + FILTER_SCROLL_MARGIN;
+}
+
+function loadNextFilteredPage() {
+    if (filterScroll.loading || !filterScroll.hasMore || !filterScroll.loadNext) return;
+    filterScroll.loadNext();
+}
+
+const filteredScrollObserver = 'IntersectionObserver' in window
+    ? new IntersectionObserver(entries => {
+        if (entries[entries.length - 1].isIntersecting) loadNextFilteredPage();
+    }, { rootMargin: `0px 0px ${FILTER_SCROLL_MARGIN}px 0px` })
+    : null;
+
+function watchFilteredScroll() {
+    const sentinel = document.getElementById('filtered-scroll-sentinel');
+    if (!filteredScrollObserver || !sentinel || sentinel === filterScroll.observed) return;
+    if (filterScroll.observed) filteredScrollObserver.unobserve(filterScroll.observed);
+    filteredScrollObserver.observe(sentinel);
+    filterScroll.observed = sentinel;
+}
+
+// Stops scroll loading and drops any answer still on its way (back to Home, New & Popular)
+function stopFilteredScroll() {
+    filterScroll.request += 1;
+    filterScroll.loading = false;
+    filterScroll.hasMore = false;
+    filterScroll.loadNext = null;
+}
+
+// Starts a request; returns its id
+function beginFilteredRequest() {
+    filterScroll.request += 1;
+    filterScroll.loading = true;
+    filterScroll.hasMore = false;
+    return filterScroll.request;
+}
+
+// Ends a request: a short page can leave the bottom on screen, which fires no new scroll event, so keep filling it
+function endFilteredRequest(requestId, failed) {
+    if (requestId !== filterScroll.request) return;
+    filterScroll.loading = false;
+    if (!failed && filteredGridNearBottom()) loadNextFilteredPage();
+}
+
+// A page that could not be added: scrolling back to the bottom retries it
+function failFilteredAppend(loadNext) {
+    setFilteredScrollStatus("Couldn't load more. Scroll down to try again.");
+    filterScroll.hasMore = true;
+    filterScroll.loadNext = loadNext;
+}
+
 // Fetch filtered content from database (Movies / TV Shows tabs).
-// append=true is "Load More": the next page is added below the current cards.
+// append=true adds the next page below the current cards (scroll loading).
 async function fetchFilteredContent(type, page = 1, append = false) {
     const targetType = type === 'movie' ? 'movie' : 'series';
     const filterLabel = type === 'movie' ? 'Movies' : 'TV Shows';
     
-    currentPage = page;
     currentType = targetType;
     currentGenre = null;
     
-    const loadMoreBtn = document.getElementById('load-more-btn');
-    if (append && loadMoreBtn) {
-        // Show loading on the button
-        loadMoreBtn.disabled = true;
-        loadMoreBtn.innerHTML = 'Loading...';
+    const requestId = beginFilteredRequest();
+    let failed = false;
+    if (append) {
+        setFilteredScrollStatus('Loading more…');
     } else {
         showLoadingIndicator(`Loading ${filterLabel}...`);
     }
@@ -325,6 +401,7 @@ async function fetchFilteredContent(type, page = 1, append = false) {
         }
         
         const data = await response.json();
+        if (requestId !== filterScroll.request) return;
         
         // Create or get filtered view container
         let filteredContainer = document.querySelector('.filtered-content-row');
@@ -338,9 +415,8 @@ async function fetchFilteredContent(type, page = 1, append = false) {
                     <h2 class="row-title" id="filtered-row-title"></h2>
                 </div>
                 <div class="row-slider">
-                    <div class="slider-container filtered-grid" id="filtered-slider"></div>
-                </div>
-                <div id="load-more-container" style="display: none;"></div>
+                    <div class="slider-container home-grid filtered-grid" id="filtered-slider"></div>
+                </div>${filteredScrollFooterHtml()}
             `;
             
             insertBelowFilters(filteredContainer);
@@ -371,6 +447,7 @@ async function fetchFilteredContent(type, page = 1, append = false) {
             });
         }
         const shown = filteredSlider ? filteredSlider.children.length : data.items.length;
+        currentPage = page;
         
         // Update title
         const titleElement = document.getElementById('filtered-row-title');
@@ -378,20 +455,11 @@ async function fetchFilteredContent(type, page = 1, append = false) {
             titleElement.textContent = `${filterLabel} (${shown} of ${data.total})`;
         }
         
-        // Add or update "Load More" button
-        const loadMoreContainer = document.getElementById('load-more-container');
-        if (loadMoreContainer) {
-            if (data.has_more && data.items.length > 0) {
-                loadMoreContainer.innerHTML = `
-                    <button id="load-more-btn" class="load-more-button" onclick="loadMoreFilteredContent()">
-                        Load More
-                    </button>
-                `;
-                loadMoreContainer.style.display = 'block';
-            } else {
-                loadMoreContainer.style.display = 'none';
-            }
-        }
+        // Next page loads when the bottom of the grid comes near the screen
+        filterScroll.hasMore = Boolean(data.has_more) && data.items.length > 0;
+        filterScroll.loadNext = loadMoreFilteredContent;
+        setFilteredScrollStatus(shown ? '' : `No ${filterLabel.toLowerCase()} found.`);
+        watchFilteredScroll();
         
         // Remove loading indicator
         removeLoadingIndicator();
@@ -407,13 +475,17 @@ async function fetchFilteredContent(type, page = 1, append = false) {
         }
         
     } catch (error) {
+        if (requestId !== filterScroll.request) return;
         console.error('Error fetching filtered content:', error);
+        failed = true;
         removeLoadingIndicator();
-        if (append && loadMoreBtn) {
-            loadMoreBtn.disabled = false;
-            loadMoreBtn.innerHTML = 'Load More';
+        if (append) {
+            failFilteredAppend(loadMoreFilteredContent);
+        } else {
+            showErrorMessage(`Failed to load ${filterLabel}. Please try again.`);
         }
-        showErrorMessage(`Failed to load ${filterLabel}. Please try again.`);
+    } finally {
+        endFilteredRequest(requestId, failed);
     }
 }
 
@@ -427,16 +499,12 @@ function loadMoreFilteredContent() {
 async function fetchGenreFilteredContent(genre, page = 1, append = false) {
     currentGenre = genre;
     
-    if (!append) {
-        currentPage = 1;
-        showLoadingIndicator(`Loading ${genre} content...`);
+    const requestId = beginFilteredRequest();
+    let failed = false;
+    if (append) {
+        setFilteredScrollStatus('Loading more…');
     } else {
-        // Show loading on the button
-        const loadMoreBtn = document.getElementById('load-more-btn');
-        if (loadMoreBtn) {
-            loadMoreBtn.disabled = true;
-            loadMoreBtn.innerHTML = 'Loading...';
-        }
+        showLoadingIndicator(`Loading ${genre} content...`);
     }
     
     try {
@@ -450,6 +518,7 @@ async function fetchGenreFilteredContent(genre, page = 1, append = false) {
         
         const movieData = await movieResponse.json();
         const seriesData = await seriesResponse.json();
+        if (requestId !== filterScroll.request) return;
         
         // Combine and sort by popularity (if available)
         const allItems = [...movieData.items, ...seriesData.items];
@@ -473,9 +542,8 @@ async function fetchGenreFilteredContent(genre, page = 1, append = false) {
                     <h2 class="row-title" id="filtered-row-title"></h2>
                 </div>
                 <div class="row-slider">
-                    <div class="slider-container filtered-grid" id="filtered-slider"></div>
-                </div>
-                <div id="load-more-container"></div>
+                    <div class="slider-container home-grid filtered-grid" id="filtered-slider"></div>
+                </div>${filteredScrollFooterHtml()}
             `;
             
             insertBelowFilters(filteredContainer);
@@ -514,21 +582,14 @@ async function fetchGenreFilteredContent(genre, page = 1, append = false) {
                 filteredSlider.appendChild(card);
             });
         }
+        currentPage = page;
         
-        // Add or update "Load More" button
-        const loadMoreContainer = document.getElementById('load-more-container');
-        if (loadMoreContainer) {
-            if (hasMore && allItems.length > 0) {
-                loadMoreContainer.innerHTML = `
-                    <button id="load-more-btn" class="load-more-button" onclick="loadMoreGenreContent()">
-                        Load More
-                    </button>
-                `;
-                loadMoreContainer.style.display = 'block';
-            } else {
-                loadMoreContainer.style.display = 'none';
-            }
-        }
+        // Next page loads when the bottom of the grid comes near the screen
+        const shown = filteredSlider ? filteredSlider.children.length : allItems.length;
+        filterScroll.hasMore = Boolean(hasMore) && allItems.length > 0;
+        filterScroll.loadNext = loadMoreGenreContent;
+        setFilteredScrollStatus(shown ? '' : `Nothing found for ${genre}.`);
+        watchFilteredScroll();
         
         // Remove loading indicator
         removeLoadingIndicator();
@@ -544,18 +605,24 @@ async function fetchGenreFilteredContent(genre, page = 1, append = false) {
         }
         
     } catch (error) {
+        if (requestId !== filterScroll.request) return;
         console.error('Error fetching genre content:', error);
+        failed = true;
         removeLoadingIndicator();
-        showErrorMessage(`Failed to load ${genre} content. Please try again.`);
+        if (append) {
+            failFilteredAppend(loadMoreGenreContent);
+        } else {
+            showErrorMessage(`Failed to load ${genre} content. Please try again.`);
+        }
+    } finally {
+        endFilteredRequest(requestId, failed);
     }
 }
 
 // Load more content for current genre
 function loadMoreGenreContent() {
     if (!currentGenre || currentGenre === 'all') return;
-    
-    currentPage++;
-    fetchGenreFilteredContent(currentGenre, currentPage, true);
+    fetchGenreFilteredContent(currentGenre, currentPage + 1, true);
 }
 
 // Create title card from item data

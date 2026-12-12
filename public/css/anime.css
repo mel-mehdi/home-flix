@@ -390,7 +390,8 @@
     transform: scale(1.06);
 }
 
-/* Play, My List, Like and More info: same look as .metadata-top on the home cards (theme.css) */
+/* Play, My List, Watched, Like and More info: same look as .metadata-top on the home cards (theme.css).
+   Centred; the buttons shrink evenly so all five stay inside posters as narrow as 110 px. */
 .anime-actions {
     position: absolute;
     left: 0;
@@ -399,8 +400,9 @@
     z-index: 2;
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 40px 10px 10px;
+    justify-content: center;
+    gap: 4px;
+    padding: 40px 6px 8px;
     border-radius: 0 0 var(--hf-radius, 10px) var(--hf-radius, 10px);
     background: linear-gradient(to top, rgba(8, 8, 8, 0.95) 0%, rgba(8, 8, 8, 0.7) 55%, rgba(8, 8, 8, 0) 100%);
     opacity: 0;
@@ -418,8 +420,10 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    flex: 0 1 28px; /* 28 px wide, narrower when the poster is */
+    width: auto;
+    height: auto;
+    aspect-ratio: 1 / 1;
     min-width: 0;
     min-height: 0;
     padding: 0;
@@ -455,8 +459,8 @@
 }
 
 .anime-action svg {
-    width: 18px;
-    height: 18px;
+    width: 55%;
+    height: 55%;
 }
 
 /* Watched: green, like "Unmark Series Watched" on the series page */
@@ -652,5 +656,10 @@
     .anime-grid {
         grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
         gap: 18px 12px;
+    }
+
+    /* Phone posters are too narrow for five buttons; Like is the least used (same as the home cards) */
+    .anime-page .anime-action[data-action="like"] {
+        display: none;
     }
 }

@@ -2220,6 +2220,22 @@ body {
     }
 }
 
+/* Movies / TV Shows / genre grid: status line and the invisible marker that loads the next page (navigation.js) */
+.filtered-scroll-status {
+    margin: 18px 0 0;
+    color: var(--hf-text-2, #b3b3b3);
+    text-align: center;
+    font-size: 14px;
+}
+
+.filtered-scroll-status:empty {
+    display: none;
+}
+
+.filtered-scroll-sentinel {
+    height: 1px;
+}
+
 /* Load More Button */
 #load-more-container {
     display: flex;
