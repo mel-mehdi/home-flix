@@ -179,6 +179,7 @@ class FootballFixturesService:
                 'id': f'api-football:{league_id}:{season_year}',
                 'provider': 'api-football',
                 'name': name,
+                'emblem': league.get('logo'),
                 'area': {'name': area},
                 'plan': None,
                 'currentSeason': {
@@ -264,7 +265,8 @@ class FootballFixturesService:
                     'type': 'TOTAL',
                     'table': [{
                         'position': row.get('rank'),
-                        'team': {'name': (row.get('team') or {}).get('name')},
+                        'team': {'name': (row.get('team') or {}).get('name'),
+                                 'crest': (row.get('team') or {}).get('logo')},
                         'playedGames': ((row.get('all') or {}).get('played')),
                         'points': row.get('points'),
                     } for row in rows],

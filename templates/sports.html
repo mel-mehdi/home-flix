@@ -15,7 +15,8 @@
     {% with active='sports' %}{% include '_subpage_nav.html' %}{% endwith %}
 
     <main class="sports-page" data-section="{{ sports_section or 'sports' }}"
-          data-match-id="{{ initial_match_id or '' }}">
+          data-match-id="{{ initial_match_id or '' }}"
+          data-scorebat="{{ 'on' if scorebat_enabled else 'off' }}">
         <header class="sports-header">
             <p class="sports-eyebrow">HOME FLIX · FOOTBALL</p>
             <h1 class="sports-title">Football</h1>
@@ -84,6 +85,7 @@
             <div class="sports-match-detail" id="matchDetail"></div>
         </section>
 
+        {% if scorebat_enabled %}
         <section class="sports-section" id="videoSection">
             <div class="sports-section-heading">
                 <div>
@@ -110,6 +112,7 @@
             </div>
             <p class="sports-empty" id="videosEmpty" hidden>No ScoreBat videos are available right now.</p>
         </section>
+        {% endif %}
 
         <section class="sports-section sports-providers" id="providersSection">
             <div class="sports-section-heading">
