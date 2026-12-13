@@ -51,6 +51,8 @@ class APIConfig:
     # ScoreBat's free feed now refuses requests without a developer-plan token (HTTP 403),
     # so the highlights section stays off unless this is set to true
     SCOREBAT_ENABLED: bool = os.getenv('SCOREBAT_ENABLED', 'false').lower() == 'true'
+    # ScoreBat developer-plan token; when set, the token feed is used instead of the free feed
+    SCOREBAT_TOKEN: str = os.getenv('SCOREBAT_TOKEN', '')
 
     # Request timeout in seconds
     REQUEST_TIMEOUT: int = 10

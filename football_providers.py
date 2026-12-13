@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 FOOTBALL_DATA_BASE_URL = 'https://api.football-data.org/v4'
 API_FOOTBALL_BASE_URL = 'https://v3.football.api-sports.io'
 SCOREBAT_FREE_FEED_URL = 'https://www.scorebat.com/video-api/v3/free-feed/'
+SCOREBAT_TOKEN_FEED_URL = 'https://www.scorebat.com/video-api/v3/feed/'
 
 
 class FootballProviderError(Exception):
@@ -506,23 +507,33 @@ class FootballDataService:
 
 
 class ScoreBatProvider:
-    """ScoreBat's public free feed; videos are highlights, never live broadcasts."""
+    """ScoreBat's video feed; videos are highlights, never live broadcasts.
+
+    With SCOREBAT_TOKEN set, the developer-plan feed is requested with the token as the
+    `token` query parameter; without it, the public free feed. The token is never logged
+    and never placed in an error: request errors are re-raised without their cause,
+    because a requests exception carries the full URL.
+    """
 
     def feed(self) -> List[Dict[str, Any]]:
-        cached = cache_manager.get('scorebat', 'free_feed', 21600)
+        token = api_config.SCOREBAT_TOKEN.strip()
+        cache_key = 'token_feed' if token else 'free_feed'
+        cached = cache_manager.get('scorebat', cache_key, 21600)
         if cached is not None:
             return cached
+        url, params = (SCOREBAT_TOKEN_FEED_URL, {'token': token}) if token else (SCOREBAT_FREE_FEED_URL, None)
+        feed_name = 'token feed' if token else 'free feed'
         try:
-            response = requests.get(SCOREBAT_FREE_FEED_URL, timeout=api_config.REQUEST_TIMEOUT)
+            response = requests.get(url, params=params, timeout=api_config.REQUEST_TIMEOUT)
             response.raise_for_status()
             payload = response.json()
         except requests.RequestException as exc:
             status_code = exc.response.status_code if exc.response is not None else None
-            logger.warning('ScoreBat free feed request failed (upstream HTTP %s)', status_code or 'network error')
+            logger.warning('ScoreBat %s request failed (upstream HTTP %s)', feed_name, status_code or 'network error')
             detail = f' (upstream HTTP {status_code})' if status_code else ''
-            raise FootballProviderError(f'ScoreBat video feed is unavailable{detail}') from exc
-        except ValueError as exc:
-            raise FootballProviderError('ScoreBat returned invalid JSON') from exc
+            raise FootballProviderError(f'ScoreBat video feed is unavailable{detail}') from None
+        except ValueError:
+            raise FootballProviderError('ScoreBat returned invalid JSON') from None
 
         items = payload.get('response', []) if isinstance(payload, dict) else []
         if not isinstance(items, list):
@@ -555,7 +566,7 @@ class ScoreBatProvider:
                 'contentType': 'historical_highlight',
                 'isLive': False,
             })
-        cache_manager.set('scorebat', 'free_feed', videos)
+        cache_manager.set('scorebat', cache_key, videos)
         return videos
 
 

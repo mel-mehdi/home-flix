@@ -30,9 +30,14 @@ tracking is unavailable, the provider fails closed and makes no upstream request
 
 ScoreBat is off by default (`SCOREBAT_ENABLED=false`): since 2026, its free-feed URL
 answers HTTP 403 unless a ScoreBat developer-plan token is sent, so the highlights section
-is hidden and `/api/sports/videos` returns 404. When enabled, the feed URL below is used.
-ScoreBat's documented public free-feed URL is used without a token. The free feed is
-historical content (at least seven days old), not a live-stream source. HomeFlix only
+is hidden and `/api/sports/videos` returns 404. To turn it on, set `SCOREBAT_ENABLED=true`
+and `SCOREBAT_TOKEN=<your developer-plan token>` in `.env`. With a token, HomeFlix requests
+`https://www.scorebat.com/video-api/v3/feed/` with the token as the `token` query parameter
+(the endpoint and parameter name are not yet confirmed against ScoreBat's docs, which are
+rendered client-side); without one, the public free-feed URL. The token is never logged or
+put in an error message, but ScoreBat's own iframe URLs in the feed may carry a token and
+reach viewers' browsers. Feed content is historical (at least seven days old), not a
+live-stream source. HomeFlix only
 loads returned HTTPS ScoreBat iframe URLs from the official host; if an item has no safe
 embed URL, its official ScoreBat page is offered instead. Provider attribution remains
 visible beside playback.

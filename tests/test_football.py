@@ -217,6 +217,35 @@ class FootballNormalizationTests(unittest.TestCase):
         )
         self.assertEqual(videos[0]['url'], 'https://www.scorebat.com/historic-match/')
 
+    def test_scorebat_token_uses_token_feed_and_stays_out_of_errors(self):
+        cache_manager.clear('scorebat')
+        response = Mock(status_code=401)
+        response.raise_for_status.side_effect = football_providers.requests.HTTPError(
+            'Unauthorized for url: https://www.scorebat.com/video-api/v3/feed/?token=secret-test-token',
+            response=response)
+        with patch.object(api_config, 'SCOREBAT_TOKEN', 'secret-test-token'), \
+                patch.object(football_providers.requests, 'get', return_value=response) as get:
+            with self.assertRaises(FootballProviderError) as error:
+                ScoreBatProvider().feed()
+
+        self.assertEqual(get.call_args.args[0], football_providers.SCOREBAT_TOKEN_FEED_URL)
+        self.assertEqual(get.call_args.kwargs['params'], {'token': 'secret-test-token'})
+        self.assertNotIn('secret-test-token', str(error.exception))
+        self.assertIsNone(error.exception.__cause__)
+        self.assertTrue(error.exception.__suppress_context__)
+
+    def test_scorebat_without_token_uses_free_feed(self):
+        cache_manager.clear('scorebat')
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {'response': []}
+        with patch.object(api_config, 'SCOREBAT_TOKEN', ''), \
+                patch.object(football_providers.requests, 'get', return_value=response) as get:
+            self.assertEqual(ScoreBatProvider().feed(), [])
+
+        self.assertEqual(get.call_args.args[0], football_providers.SCOREBAT_FREE_FEED_URL)
+        self.assertIsNone(get.call_args.kwargs['params'])
+
     def test_scorebat_upstream_denial_is_reported_as_gateway_failure(self):
         cache_manager.clear('scorebat')
         response = Mock(status_code=403)
