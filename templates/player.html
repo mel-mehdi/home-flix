@@ -43,7 +43,6 @@
                     webkitallowfullscreen
                     mozallowfullscreen
                     allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-                    sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
                     referrerpolicy="origin"
                     onload="typeof hideLoading === 'function' && hideLoading()"
                     onerror="typeof showError === 'function' && showError()"></iframe>
@@ -800,6 +799,31 @@
             setTimeout(hideSourceMenu, 300);
             setTimeout(hideLoading, 8000);
         }
+
+        // ---- Ad guard -----------------------------------------------------------
+        // The source's player must run without the iframe `sandbox` attribute, so a
+        // browser cannot be told to block its pop-ups. What this page can still do:
+        // 1. Ignore window.open from this page's own scripts.
+        // 2. Ask before the page is navigated away while focus is inside the player
+        //    (the usual way an ad redirects the whole tab). Leaving through a link or
+        //    button on this page never asks.
+        // Pop-ups opened by the player's own scripts cannot be stopped from here:
+        // an ad blocker in the browser is the only complete answer.
+        window.open = () => null;
+
+        let ownNavigation = false;
+        document.addEventListener('click', (e) => {
+            if (e.target.closest('a[href], button')) {
+                ownNavigation = true;
+                setTimeout(() => { ownNavigation = false; }, 1500);
+            }
+        }, true);
+        window.addEventListener('beforeunload', (e) => {
+            const inPlayer = document.activeElement === document.getElementById('videoIframe');
+            if (!inPlayer || ownNavigation) return;
+            e.preventDefault();
+            e.returnValue = '';
+        });
 
         // ---- Start --------------------------------------------------------------
         window.addEventListener('beforeunload', saveProgress);
