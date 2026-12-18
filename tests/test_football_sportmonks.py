@@ -329,6 +329,15 @@ class ServiceTests(unittest.TestCase):
         names = [(c['id'], c['name']) for c in self.service._fetch_competitions()]
         self.assertEqual(names, [('sportmonks:501:7', 'Premiership'), (2021, 'Premier League')])
 
+    def test_european_championship_and_copa_libertadores_are_not_listed(self):
+        self.sportmonks.leagues.return_value = []
+        self.football_data.competitions.return_value = [
+            {'id': 2018, 'code': 'EC', 'name': 'European Championship', 'area': {'name': 'Europe'}},
+            {'id': 2152, 'code': 'CLI', 'name': 'Copa Libertadores', 'area': {'name': 'South America'}},
+            {'id': 2000, 'code': 'WC', 'name': 'FIFA World Cup', 'area': {'name': 'World'}},
+            {'id': 2013, 'code': 'BSA', 'name': 'Campeonato Brasileiro Série A', 'area': {'name': 'Brazil'}}]
+        self.assertEqual([c['id'] for c in self.service._fetch_competitions()], [2000, 2013])
+
     def test_competitions_survive_a_football_data_failure(self):
         self.sportmonks.leagues.return_value = [{
             'id': 501, 'name': 'Premiership', 'currentSeason': {'id': 7}}]

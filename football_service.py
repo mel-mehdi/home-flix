@@ -284,6 +284,11 @@ _SM_FINISHED_STATES = {5, 7, 8, 14, 17}              # FT, AET, after penalties,
 _SM_UPCOMING_STATES = {1}                            # not started
 _SM_COMPETITION_PREFIX = 'sportmonks:'
 
+# football-data.org competitions left off the Competitions page (by code): tournaments that sit
+# between editions most of the time, with no table to show (the API answers 404 for standings).
+# EC = European Championship, CLI = Copa Libertadores. Remove a code to list it again.
+HIDDEN_COMPETITION_CODES = frozenset({'EC', 'CLI'})
+
 
 def _sportmonks_ids(competition_id: str) -> Tuple[int, int]:
     """(league id, season id) of a HomeFlix Sportmonks competition id 'sportmonks:<league>:<season>'."""
@@ -663,7 +668,8 @@ class FootballFixturesService:
         today = datetime.now(timezone.utc).date().isoformat()
         for item in self.football_data.competitions():
             competition_id = item.get('id')
-            if not isinstance(competition_id, int):
+            # Hidden ones are never opened: don't spend the free plan's 10 calls a minute on them
+            if not isinstance(competition_id, int) or (item.get('code') or '').upper() in HIDDEN_COMPETITION_CODES:
                 continue
             key = str(competition_id)
             ended = ((item.get('currentSeason') or {}).get('endDate') or '9999') < today
@@ -756,7 +762,8 @@ class FootballFixturesService:
             except FootballProviderError as exc:
                 logger.info('Sportmonks competitions unavailable (%s); using the other providers', exc)
         try:
-            others = self._fetch_other_competitions()
+            others = [item for item in self._fetch_other_competitions()
+                      if (item.get('code') or '').upper() not in HIDDEN_COMPETITION_CODES]
         except FootballProviderError:
             if not primary:
                 raise
