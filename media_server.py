@@ -34,7 +34,7 @@ from football_service import (
 )
 from functools import lru_cache, wraps
 from typing import List, Dict, Any, Optional
-from urllib.parse import urlparse, quote, urlencode
+from urllib.parse import urlparse, quote, unquote, urlencode
 
 # Configure logging
 logging.basicConfig(
@@ -975,8 +975,18 @@ def sports():
 @app.route('/sports/match/<path:match_id>')
 def sports_match(match_id):
     """Match detail view; provider data is fetched asynchronously by the sports page."""
+    match_id = _football_id(match_id)
     return render_template('sports.html', sports_section='match', initial_match_id=match_id,
                            scorebat_enabled=api_config.SCOREBAT_ENABLED)
+
+
+def _football_id(raw: str) -> str:
+    """A match or competition id as the app knows it ('sportmonks:8:28083').
+
+    Behind Vercel the path reaches the app still URL-encoded ('sportmonks%3A8%3A28083'), unlike a local
+    run. Ids never contain '%', so decoding them is always safe.
+    """
+    return unquote(raw) if '%' in raw else raw
 
 
 def _football_api(build):
@@ -1001,6 +1011,7 @@ def api_sports_provider_registry():
 
 @app.route('/api/sports/playback/<match_id>')
 def api_sports_playback(match_id):
+    match_id = _football_id(match_id)
     """Verified ways to watch one match for this viewer's country, or the no-stream message."""
     return match_availability_service.availability({'id': match_id}, viewer_country(request.headers))
 
@@ -1012,12 +1023,14 @@ def api_sports_competitions():
 
 @app.route('/api/sports/competitions/<path:competition_id>/teams')
 def api_sports_competition_teams(competition_id):
+    competition_id = _football_id(competition_id)
     return _football_api(lambda: {'competitionId': competition_id,
                                   'teams': football_fixtures_service.teams(competition_id)})
 
 
 @app.route('/api/sports/competitions/<competition_id>/matches')
 def api_sports_competition_matches(competition_id):
+    competition_id = _football_id(competition_id)
     kind = request.args.get('kind', 'upcoming')
     return _football_api(lambda: {'competitionId': competition_id, 'kind': kind,
                                   'matches': football_fixtures_service.competition_matches(competition_id, kind)})
@@ -1025,6 +1038,7 @@ def api_sports_competition_matches(competition_id):
 
 @app.route('/api/sports/competitions/<competition_id>/scorers')
 def api_sports_competition_scorers(competition_id):
+    competition_id = _football_id(competition_id)
     return _football_api(lambda: {'competitionId': competition_id,
                                   'scorers': football_fixtures_service.scorers(competition_id)})
 
@@ -1054,6 +1068,7 @@ def api_sports_videos():
 
 @app.route('/api/sports/matches/<path:match_id>')
 def api_sports_match(match_id):
+    match_id = _football_id(match_id)
     def build():
         match = football_fixtures_service.match(match_id)
         match['playback'] = match_availability_service.availability(match, viewer_country(request.headers))
@@ -1063,6 +1078,7 @@ def api_sports_match(match_id):
 
 @app.route('/api/sports/standings/<path:competition_id>')
 def api_sports_standings(competition_id):
+    competition_id = _football_id(competition_id)
     return _football_api(lambda: football_fixtures_service.standings(competition_id))
 
 

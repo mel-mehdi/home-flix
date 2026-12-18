@@ -369,5 +369,48 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(raised.exception.status_code, 400)
 
 
+class RouteIdTests(unittest.TestCase):
+    """Behind Vercel the id reaches the app still URL-encoded ('sportmonks%3A8%3A28083').
+
+    A twice-encoded request reproduces that locally: the router decodes it once, leaving %3A.
+    """
+
+    def setUp(self):
+        import media_server
+        self.app = media_server.app
+        self.service = media_server.football_fixtures_service
+        no_login = patch.dict(self.app.before_request_funcs, {None: []})  # the sign-in check is not under test
+        no_login.start()
+        self.addCleanup(no_login.stop)
+
+    def test_competition_ids_are_decoded_for_every_tab(self):
+        cases = [
+            ('/api/sports/standings/sportmonks%253A8%253A28083', 'standings', {'standings': []}),
+            ('/api/sports/competitions/sportmonks%253A8%253A28083/teams', 'teams', []),
+            ('/api/sports/competitions/sportmonks%253A8%253A28083/scorers', 'scorers', []),
+        ]
+        for url, method, answer in cases:
+            with self.subTest(url=url), patch.object(self.service, method, return_value=answer) as called:
+                self.assertEqual(self.app.test_client().get(url).status_code, 200)
+                called.assert_called_once_with('sportmonks:8:28083')
+        with patch.object(self.service, 'competition_matches', return_value=[]) as called:
+            response = self.app.test_client().get(
+                '/api/sports/competitions/sportmonks%253A8%253A28083/matches?kind=recent')
+        self.assertEqual(response.status_code, 200)
+        called.assert_called_once_with('sportmonks:8:28083', 'recent')
+
+    def test_a_match_id_is_decoded(self):
+        with patch.object(self.service, 'match', return_value={'id': 'sportmonks:9'}) as called, \
+                patch('media_server.match_availability_service.availability', return_value={}):
+            response = self.app.test_client().get('/api/sports/matches/sportmonks%253A9')
+        self.assertEqual(response.status_code, 200)
+        called.assert_called_once_with('sportmonks:9')
+
+    def test_an_id_decoded_by_the_router_is_left_as_it_is(self):
+        with patch.object(self.service, 'standings', return_value={'standings': []}) as called:
+            self.app.test_client().get('/api/sports/standings/sportmonks%3A8%3A28083')
+        called.assert_called_once_with('sportmonks:8:28083')
+
+
 if __name__ == '__main__':
     unittest.main()
