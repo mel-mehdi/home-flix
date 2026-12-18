@@ -1255,7 +1255,7 @@
         });
         const failures = results.filter(result => result.status === 'rejected');
         if (failures.length) {
-            setStatus('Some football data is unavailable. Configure FOOTBALL_DATA_API_KEY for fixtures and competitions; official video destinations remain available.', true);
+            setStatus('Some football data is unavailable. The server needs SPORTMONKS_API_TOKEN (or FOOTBALL_DATA_API_KEY) for fixtures and competitions; official video destinations remain available.', true);
         } else if (scoreBatUnavailable) {
             setStatus('Football data loaded, but ScoreBat highlights are unavailable right now.', true);
         } else {
