@@ -12,6 +12,16 @@ from dotenv import load_dotenv
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env'))
 
 
+def env_secret(name: str) -> str:
+    """An API key or token from the environment, without the spaces, line breaks or wrapping
+    quotes a copy-paste into a hosting dashboard (Vercel) can add: a provider refuses the key
+    whole ("Your API token is invalid") when one of them is sent along with it."""
+    value = os.getenv(name, '').strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in '"\'':
+        value = value[1:-1].strip()
+    return value
+
+
 @dataclass
 class CacheConfig:
     """Cache duration settings in seconds"""
@@ -45,17 +55,17 @@ class APIConfig:
     OPENSUBTITLES_USERNAME: str = os.getenv('OPENSUBTITLES_USERNAME', '')
     OPENSUBTITLES_PASSWORD: str = os.getenv('OPENSUBTITLES_PASSWORD', '')
     DEEPL_API_KEY: str = os.getenv('DEEPL_API_KEY', '')
-    FOOTBALL_DATA_API_KEY: str = os.getenv('FOOTBALL_DATA_API_KEY', '')
+    FOOTBALL_DATA_API_KEY: str = env_secret('FOOTBALL_DATA_API_KEY')
     # Sportmonks (my.sportmonks.com): when set it is the main source for the Football pages,
     # with football-data.org as the fallback. Token from the Sportmonks dashboard; server-side only
-    SPORTMONKS_API_TOKEN: str = os.getenv('SPORTMONKS_API_TOKEN', '')
-    API_FOOTBALL_KEY: str = os.getenv('API_FOOTBALL_KEY', '')
+    SPORTMONKS_API_TOKEN: str = env_secret('SPORTMONKS_API_TOKEN')
+    API_FOOTBALL_KEY: str = env_secret('API_FOOTBALL_KEY')
     API_FOOTBALL_ENABLED: bool = os.getenv('API_FOOTBALL_ENABLED', 'false').lower() == 'true'
     # ScoreBat's free feed now refuses requests without a developer-plan token (HTTP 403),
     # so the highlights section stays off unless this is set to true
     SCOREBAT_ENABLED: bool = os.getenv('SCOREBAT_ENABLED', 'false').lower() == 'true'
     # ScoreBat developer-plan token; when set, the token feed is used instead of the free feed
-    SCOREBAT_TOKEN: str = os.getenv('SCOREBAT_TOKEN', '')
+    SCOREBAT_TOKEN: str = env_secret('SCOREBAT_TOKEN')
 
     # Request timeout in seconds
     REQUEST_TIMEOUT: int = 10

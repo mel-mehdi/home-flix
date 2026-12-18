@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
 import football_providers
-from config import api_config
+from config import api_config, env_secret
 from football_providers import FootballProviderError, SportmonksProvider, reset_provider_state
 from football_service import (
     FootballFixturesService,
@@ -410,6 +410,34 @@ class RouteIdTests(unittest.TestCase):
         with patch.object(self.service, 'standings', return_value={'standings': []}) as called:
             self.app.test_client().get('/api/sports/standings/sportmonks%3A8%3A28083')
         called.assert_called_once_with('sportmonks:8:28083')
+
+
+class SecretTrimTests(unittest.TestCase):
+    """Keys pasted into Vercel with a space, a line break or quotes still reach the provider as the bare key."""
+
+    def check(self, raw, expected):
+        with patch.dict('os.environ', {'HF_TEST_KEY': raw}):
+            self.assertEqual(env_secret('HF_TEST_KEY'), expected)
+
+    def test_spaces_and_line_breaks_are_removed(self):
+        self.check('  abc123 \n', 'abc123')
+
+    def test_wrapping_quotes_are_removed(self):
+        self.check('"abc123"', 'abc123')
+        self.check(" 'abc123' ", 'abc123')
+        self.check('" abc123 "', 'abc123')
+
+    def test_unmatched_or_inner_quotes_are_kept(self):
+        self.check('"abc123', '"abc123')
+        self.check('ab"c', 'ab"c')
+
+    def test_missing_or_blank_is_empty(self):
+        self.check('   ', '')
+        self.check('""', '')
+        with patch.dict('os.environ', {}, clear=False):
+            import os
+            os.environ.pop('HF_TEST_KEY', None)
+            self.assertEqual(env_secret('HF_TEST_KEY'), '')
 
 
 if __name__ == '__main__':
