@@ -153,6 +153,31 @@
             transform: scale(1.1);
         }
 
+        /* Episodes that have not aired yet: not clickable, no play or watched buttons */
+        .episode-card.is-upcoming,
+        .episode-card.is-upcoming:hover {
+            cursor: default;
+            transform: none;
+            box-shadow: none;
+            background: #2f2f2f;
+        }
+
+        .episode-card.is-upcoming .episode-thumbnail {
+            filter: grayscale(0.7) brightness(0.7);
+        }
+
+        .episode-coming-badge {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            background: rgba(229, 9, 20, 0.9);
+            color: white;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-weight: 700;
+            font-size: 0.8rem;
+        }
+
         .play-icon svg {
             width: 28px;
             height: 28px;
@@ -372,9 +397,12 @@
             
             <div class="episodes-list">
                 {% for episode in season.episodes %}
-                <div class="episode-card" data-episode-id="{{ episode.episode_number }}">
-                    <div class="episode-thumbnail" {% if episode.still_path %}style="background-image: linear-gradient(rgba(0,0,0,0.2), rgba(0,0,0,0.2)), url('https://image.tmdb.org/t/p/w300{{ episode.still_path }}');"{% endif %} onclick="window.location.href='/watch/series/{{ imdb_id }}/{{ season.season_number }}/{{ episode.episode_number }}'">
+                <div class="episode-card{% if episode.upcoming %} is-upcoming{% endif %}" data-episode-id="{{ episode.episode_number }}">
+                    <div class="episode-thumbnail" {% if episode.still_path %}style="background-image: linear-gradient(rgba(0,0,0,0.2), rgba(0,0,0,0.2)), url('https://image.tmdb.org/t/p/w300{{ episode.still_path }}');"{% endif %} {% if not episode.upcoming %}onclick="window.location.href='/watch/series/{{ imdb_id }}/{{ season.season_number }}/{{ episode.episode_number }}'"{% endif %}>
                         <div class="episode-number-badge">Episode {{ episode.episode_number }}</div>
+                        {% if episode.upcoming %}
+                        <div class="episode-coming-badge">Coming {{ episode.air_date }}</div>
+                        {% else %}
                         <div class="episode-watch-mark">
                             <button class="watch-mark-btn-small" 
                                     data-watched="false" 
@@ -391,6 +419,7 @@
                                 <path d="M8 5v14l11-7z" fill="black"/>
                             </svg>
                         </div>
+                        {% endif %}
                     </div>
                     
                     <div class="episode-content">

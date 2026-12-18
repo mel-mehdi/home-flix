@@ -8,7 +8,7 @@ import re
 import sys
 import threading
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 # Windows consoles default to cp1252, which can't print the emoji in our status messages
 if hasattr(sys.stdout, 'reconfigure'):
@@ -1736,12 +1736,16 @@ def season_episodes(imdb_id, season_number):
             season_data = get_cached_tmdb_data(url, "")
             
             episodes = []
+            today_iso = datetime.now().date().isoformat()
             for ep_data in season_data.get('episodes', []):
+                air_date = ep_data.get('air_date')
                 episodes.append({
                     'episode_number': ep_data.get('episode_number'),
                     'name': ep_data.get('name'),
                     'overview': ep_data.get('overview'),
-                    'air_date': ep_data.get('air_date'),
+                    'air_date': air_date,
+                    # Not aired yet: the page shows it as "Coming" and it cannot be clicked
+                    'upcoming': bool(air_date) and air_date > today_iso,
                     'runtime': ep_data.get('runtime'),
                     'still_path': ep_data.get('still_path'),
                     'vote_average': ep_data.get('vote_average')
