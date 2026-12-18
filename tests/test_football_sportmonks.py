@@ -277,7 +277,9 @@ class ServiceTests(unittest.TestCase):
 
     def setUp(self):
         self.sportmonks = Mock(enabled=True, LIVE_TTL=60)
+        self.sportmonks.fixtures_between.return_value = []
         self.football_data = Mock()
+        self.football_data.matches.return_value = []
         self.service = FootballFixturesService(
             football_data=self.football_data, api_football=Mock(enabled=False), sportmonks=self.sportmonks)
         self.upcoming = fixture(1, timestamp=int(datetime.now(timezone.utc).timestamp()) + 86400)
@@ -393,6 +395,35 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 401)
         self.assertTrue(str(raised.exception).startswith('Sportmonks rejected the request (HTTP 401'))
         self.assertIn('fallback: FOOTBALL_DATA_API_KEY is not configured', str(raised.exception))
+
+    @staticmethod
+    def _fd_in_play(match_id, competition, timestamp):
+        kickoff = datetime.fromtimestamp(timestamp, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        return {'id': match_id, 'status': 'IN_PLAY', 'utcDate': kickoff,
+                'homeTeam': {'name': 'Home FC'}, 'awayTeam': {'name': 'Away FC'},
+                'competition': {'id': 1, 'name': competition},
+                'score': {'fullTime': {'home': 1, 'away': 0}}}
+
+    def test_live_keeps_sportmonks_word_and_adds_only_games_it_does_not_cover(self):
+        now = int(datetime.now(timezone.utc).timestamp())
+        ended, playing = now - 2 * 3600, now - 1800
+        live = fixture(21, state_id=22, state_name='2nd Half', home_goals=0, away_goals=0, timestamp=playing)
+        finished = fixture(20, state_id=5, home_goals=2, away_goals=0, timestamp=ended)
+        self.sportmonks.live_fixtures.return_value = [live]
+        self.sportmonks.fixtures_between.return_value = [finished, live]
+        self.football_data.matches.return_value = [
+            self._fd_in_play(900, 'Premiership', ended),   # Sportmonks says this game has finished
+            self._fd_in_play(901, 'Premiership', playing),  # the same game as Sportmonks' live one
+            self._fd_in_play(902, 'Serie A', ended),        # a league Sportmonks does not have
+        ]
+        self.assertEqual([m['id'] for m in self.service.matches('live')], ['football-data:902', 'sportmonks:21'])
+
+    def test_live_uses_the_fallback_when_sportmonks_has_no_games_that_day(self):
+        self.sportmonks.live_fixtures.return_value = []
+        self.sportmonks.fixtures_between.return_value = []
+        now = int(datetime.now(timezone.utc).timestamp())
+        self.football_data.matches.return_value = [self._fd_in_play(903, 'Bundesliga', now - 1800)]
+        self.assertEqual([m['id'] for m in self.service.matches('live')], ['football-data:903'])
 
     def test_the_fallback_still_answers_when_sportmonks_fails(self):
         self.sportmonks.live_fixtures.side_effect = FootballProviderError('Sportmonks is unavailable', 502)

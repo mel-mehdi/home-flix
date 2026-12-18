@@ -68,6 +68,22 @@ def _kicked_off_before(match: Dict[str, Any], moment: datetime) -> bool:
     return start < moment
 
 
+def _same_game_key(match: Dict[str, Any]) -> Optional[Tuple[str, datetime]]:
+    """(competition name, kickoff in UTC): the same game from two providers, whose ids and team names
+    differ ('Werder Bremen' and 'SV Werder Bremen'). None when either is unknown."""
+    name = ((match.get('competition') or {}).get('name') or '').strip().casefold()
+    kickoff = match.get('kickoff')
+    if not name or name == 'competition' or not isinstance(kickoff, str):
+        return None
+    try:
+        start = datetime.fromisoformat(kickoff.replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
+    return name, start.astimezone(timezone.utc)
+
+
 def _live_minute(value: Any) -> Optional[int]:
     """Minute of play reported by the provider (int or digit string), or None when it sent none."""
     if isinstance(value, bool):
@@ -850,6 +866,8 @@ class FootballFixturesService:
         date_from, date_to = self._date_window(window)
         if not self.sportmonks.enabled:
             return self._other_matches(window, date_from, date_to)
+        if window == 'live':
+            return self._live_matches(date_from, date_to)
         found, sportmonks_error = self._sportmonks_matches(window, date_from, date_to)
         if found:
             return found
@@ -865,6 +883,39 @@ class FootballFixturesService:
             # Both failed: report Sportmonks first, it is the source that should have answered
             raise FootballProviderError(f'{sportmonks_error} (fallback: {exc})',
                                         sportmonks_error.status_code) from None
+
+    def _live_matches(self, date_from, date_to) -> List[Dict[str, Any]]:
+        """Sportmonks' live matches, then the fallback's for the games Sportmonks does not cover.
+
+        football-data.org's free plan is delayed and has no minute: it still says IN_PLAY for a game
+        Sportmonks reports finished. So a fallback match is dropped when Sportmonks has a fixture in
+        the same competition at the same kickoff (yesterday to tomorrow): Sportmonks' word wins."""
+        live, sportmonks_error = self._sportmonks_matches('live', date_from, date_to)
+        covered = {_same_game_key(match) for match in live}
+        if sportmonks_error is None:
+            today = datetime.now(timezone.utc).date()
+            try:
+                around_today = self.sportmonks.fixtures_between(
+                    (today - timedelta(days=1)).isoformat(), (today + timedelta(days=1)).isoformat(),
+                    cache_seconds=self.sportmonks.LIVE_TTL)
+            except FootballProviderError as exc:
+                logger.info("Can't tell which games Sportmonks covers today (%s)", exc)
+                around_today = []
+            covered |= {_same_game_key(normalize_sportmonks_match(fixture))
+                        for fixture in around_today if isinstance(fixture, dict)}
+        covered.discard(None)
+        try:
+            others = self._other_matches('live', date_from, date_to)
+        except FootballProviderError as exc:
+            if sportmonks_error is None:
+                # Sportmonks answered: its live list stands, whatever the fallback says
+                logger.info('Live scores from Sportmonks only; the fallback failed: %s', exc)
+                return live
+            # Both failed: report Sportmonks first, it is the source that should have answered
+            raise FootballProviderError(f'{sportmonks_error} (fallback: {exc})',
+                                        sportmonks_error.status_code) from None
+        others = [match for match in others if _same_game_key(match) not in covered]
+        return sorted(live + others, key=lambda match: match.get('kickoff') or '')
 
     def _other_matches(self, window: str, date_from, date_to) -> List[Dict[str, Any]]:
         """football-data.org's matches for the window, with API-Football for extra live scores."""

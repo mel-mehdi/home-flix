@@ -248,11 +248,15 @@
         score.className = 'sports-live-score';
         const scoreValue = document.createElement('strong');
         scoreValue.textContent = scoreText(match, ' - ') || 'vs';
-        const minute = document.createElement('span');
-        minute.className = 'sports-live-minute';
-        minute.innerHTML = CLOCK_SVG;
-        minute.append(createLiveTime(match));
-        score.append(scoreValue, minute);
+        score.append(scoreValue);
+        // No time line when the provider sends no minute: the LIVE badge already says it
+        if (liveLabel(match) !== 'Live') {
+            const minute = document.createElement('span');
+            minute.className = 'sports-live-minute';
+            minute.innerHTML = CLOCK_SVG;
+            minute.append(createLiveTime(match));
+            score.append(minute);
+        }
         teams.append(
             createTeamBlock(match.homeTeam, 'Home', 'sports-live-crest', 'sports-live-team'),
             score,
@@ -434,7 +438,9 @@
         scoreValue.textContent = scoreText(match, ' - ') || 'vs';
         const when = document.createElement('span');
         when.className = isLive ? 'sports-hero-when is-live' : 'sports-hero-when';
-        if (isLive) when.append('LIVE · ', createLiveTime(match));
+        // "LIVE · 83:24", or just "LIVE" when the provider sends no minute (football-data.org's free plan)
+        if (isLive && liveLabel(match) === 'Live') when.textContent = 'LIVE';
+        else if (isLive) when.append('LIVE · ', createLiveTime(match));
         else when.textContent = formatKickoff(match.kickoff);
         center.append(scoreValue, when);
 
