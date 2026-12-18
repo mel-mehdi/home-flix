@@ -127,6 +127,17 @@ class NormalizingTests(unittest.TestCase):
         self.assertEqual(competition['currentSeason'], {'startDate': '2025-08-01', 'endDate': '2026-05-17'})
         self.assertIsNone(normalize_sportmonks_competition({'id': 9, 'name': 'No season'}))
 
+    def test_play_off_rounds_get_no_competition_card(self):
+        season = {'currentSeason': {'id': 27934}}
+        self.assertIsNone(normalize_sportmonks_competition(
+            {'id': 513, 'name': 'Premiership Play-Offs', 'sub_type': 'play-offs', **season}))
+        # Recognised by name when sub_type is missing
+        self.assertIsNone(normalize_sportmonks_competition({'id': 514, 'name': 'Superliga Playoff', **season}))
+        self.assertIsNone(normalize_sportmonks_competition({'id': 515, 'name': 'Eredivisie Play-off', **season}))
+        # The league itself keeps its card
+        self.assertIsNotNone(normalize_sportmonks_competition(
+            {'id': 501, 'name': 'Premiership', 'sub_type': 'domestic', **season}))
+
     def test_standings_use_the_detail_type_ids_and_sort_by_position(self):
         rows = [
             {'position': 2, 'points': 20, 'group_id': None, 'participant': {'id': 2, 'name': 'B'},

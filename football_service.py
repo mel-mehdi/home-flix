@@ -1,6 +1,7 @@
 """Normalized football services used by HomeFlix routes and templates."""
 from datetime import datetime, timedelta, timezone
 import logging
+import re
 import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -434,8 +435,19 @@ def normalize_sportmonks_team(team: Dict[str, Any], competition_id: Any = None) 
     }
 
 
+def _sm_is_play_off(league: Dict[str, Any]) -> bool:
+    """A play-off round attached to a league (Scottish Premiership Play-Offs): a few knockout
+    matches with no table of its own. Sportmonks marks it with sub_type 'play-offs'; the name check
+    covers a league sent without that field."""
+    sub_type = str(league.get('sub_type') or '').casefold().replace('_', '-')
+    return sub_type in ('play-offs', 'playoffs') or bool(re.search(r'play-?offs?\b', str(league.get('name') or ''), re.I))
+
+
 def normalize_sportmonks_competition(league: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """A competition-card entry, or None for a league without a current season (nothing to show)."""
+    """A competition-card entry, or None for a league without a current season or a play-off
+    round (nothing worth a card: no table, and its matches already show with the league's)."""
+    if _sm_is_play_off(league):
+        return None
     season = league.get('currentSeason') or league.get('currentseason') or {}
     league_id, season_id = league.get('id'), season.get('id')
     if not isinstance(league_id, int) or not isinstance(season_id, int):
