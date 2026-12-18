@@ -139,11 +139,15 @@
 
         @media (max-width: 760px) {
             .controls { padding: 40px 12px 8px; }
-            .ctl { width: 40px; height: 40px; }
-            .ctl svg { width: 28px; height: 28px; }
-            .group { gap: 6px; }
+            .ctl { width: 38px; height: 38px; }
+            .ctl svg { width: 26px; height: 26px; }
+            .group { gap: 0; }
             .now-title { display: none; }
-            .bar { grid-template-columns: 1fr 1fr; }
+            /* Two groups of buttons: side by side when they fit, otherwise the right one
+               (subtitles, speed, settings, fullscreen) drops to its own row. It must never
+               run off the screen: the page does not scroll. */
+            .bar { display: flex; flex-wrap: wrap; justify-content: space-between; }
+            .group.right { margin-left: auto; }
             .volume-pop { display: none; }
             .skip { bottom: 100px; }
             .panel { left: 12px; right: 12px; bottom: 76px; }
@@ -151,6 +155,11 @@
             .column + .column { border-left: 0; border-top: 1px solid rgba(255,255,255,.12); margin-top: 8px; padding-top: 8px; }
             .speed { min-width: 0; }
             .menu { width: auto; }
+        }
+        /* Very narrow phones: the buttons wrap onto two rows, so the pop-ups and Skip Intro sit higher */
+        @media (max-width: 340px) {
+            .panel { bottom: 132px; }
+            .skip { bottom: 140px; }
         }
     </style>
     <style id="cueStyle"></style>

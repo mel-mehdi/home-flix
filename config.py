@@ -46,6 +46,9 @@ class APIConfig:
     OPENSUBTITLES_PASSWORD: str = os.getenv('OPENSUBTITLES_PASSWORD', '')
     DEEPL_API_KEY: str = os.getenv('DEEPL_API_KEY', '')
     FOOTBALL_DATA_API_KEY: str = os.getenv('FOOTBALL_DATA_API_KEY', '')
+    # Sportmonks (my.sportmonks.com): when set it is the main source for the Football pages,
+    # with football-data.org as the fallback. Token from the Sportmonks dashboard; server-side only
+    SPORTMONKS_API_TOKEN: str = os.getenv('SPORTMONKS_API_TOKEN', '')
     API_FOOTBALL_KEY: str = os.getenv('API_FOOTBALL_KEY', '')
     API_FOOTBALL_ENABLED: bool = os.getenv('API_FOOTBALL_ENABLED', 'false').lower() == 'true'
     # ScoreBat's free feed now refuses requests without a developer-plan token (HTTP 403),

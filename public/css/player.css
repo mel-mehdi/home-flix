@@ -240,6 +240,10 @@ textarea {
     transition: transform 0.15s ease;
 }
 
+.top-icon-button[hidden] {
+    display: none;
+}
+
 .top-icon-button svg {
     width: 30px;
     height: 30px;

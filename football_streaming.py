@@ -678,7 +678,7 @@ class StreamAdmin:
             return data[key] if key in data else current
 
         match_id = str(value('matchId', row.match_id) or '').strip()
-        if not re.match(r'^(football-data|api-football):\d+$', match_id):
+        if not re.match(r'^(football-data|api-football|sportmonks):\d+$', match_id):
             raise StreamValidationError('matchId must be a HomeFlix match id such as football-data:501')
         provider_id = str(value('providerId', row.provider_id) or '').strip()
         provider = self.registry.provider(provider_id)

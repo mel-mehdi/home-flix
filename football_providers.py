@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 FOOTBALL_DATA_BASE_URL = 'https://api.football-data.org/v4'
 API_FOOTBALL_BASE_URL = 'https://v3.football.api-sports.io'
+SPORTMONKS_BASE_URL = 'https://api.sportmonks.com/v3/football'
 SCOREBAT_FREE_FEED_URL = 'https://www.scorebat.com/video-api/v3/free-feed/'
 SCOREBAT_TOKEN_FEED_URL = 'https://www.scorebat.com/video-api/v3/feed/'
 
@@ -170,6 +171,9 @@ NOT_AVAILABLE_SECONDS = 6 * 3600
 _not_available: Dict[str, float] = {}
 # football-data.org's free plan allows 10 calls a minute
 football_data_limiter = SlidingWindowLimiter(limit=10, window=60.0)
+# Sportmonks allows 3,000 calls an hour per entity on the Free plan (fixtures and livescores share one
+# entity); this single guard keeps all its calls under 2,500 an hour, whatever the plan
+sportmonks_limiter = SlidingWindowLimiter(limit=2500, window=3600.0)
 _key_locks: Dict[str, threading.Lock] = {}
 _key_locks_guard = threading.Lock()
 _sources: ContextVar[Optional[List[Dict[str, Any]]]] = ContextVar('football_sources', default=None)
@@ -219,10 +223,12 @@ def reset_provider_state() -> None:
     """Clears caches, saved copies, limits and health (tests, or after changing keys)."""
     cache_manager.clear('football_data')
     cache_manager.clear('api_football')
+    cache_manager.clear('sportmonks')
     _last_good.reset()
     _not_available.clear()
     provider_health.reset()
     football_data_limiter.reset()
+    sportmonks_limiter.reset()
 
 
 def _snapshot(full_key: str) -> Optional[Dict[str, Any]]:
@@ -693,6 +699,111 @@ class APIFootballProvider:
             close_db(db)
 
 
+class SportmonksProvider:
+    """Cached Sportmonks Football API v3 client (my.sportmonks.com); the token stays server-side.
+
+    The token goes in the Authorization header (a raw token, no "Bearer"), never in the URL, so it
+    cannot end up in a log line or an error message. Includes are joined with ";" as v3 requires.
+    Which leagues answer depends on the Sportmonks plan: a league outside it is a 403 (or an empty
+    answer), and the service then falls back to football-data.org.
+    """
+
+    FIXTURE_INCLUDES = 'participants;scores;state;league;periods'
+    MAX_PAGES = 6        # 50 items a page: more than any window or competition list we ask for
+    PER_PAGE = 50
+    LIVE_TTL = 60        # in-play scores, and yesterday-to-tomorrow
+    MATCHES_TTL = 900    # the shared 14-day window
+    MATCH_TTL = 120
+    COMPETITIONS_TTL = 86400
+    TEAMS_TTL = 86400
+    STANDINGS_TTL = 3600
+    COMPETITION_MATCHES_TTL = 1800
+    SCORERS_TTL = 3 * 3600
+
+    @property
+    def enabled(self) -> bool:
+        return bool(api_config.SPORTMONKS_API_TOKEN.strip())
+
+    def live_fixtures(self) -> List[Dict[str, Any]]:
+        """Matches being played right now."""
+        return self._get('livescores/inplay', {'include': self.FIXTURE_INCLUDES}, self.LIVE_TTL, 'matches', max_stale=300)
+
+    def fixtures_between(self, date_from: str, date_to: str, league_id: Optional[int] = None,
+                         cache_seconds: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Fixtures kicking off from date_from to date_to (YYYY-MM-DD, at most 100 days apart)."""
+        try:
+            start = datetime.strptime(date_from, '%Y-%m-%d').date()
+            end = datetime.strptime(date_to, '%Y-%m-%d').date()
+        except ValueError as exc:
+            raise FootballProviderError('Invalid match date range', 400) from exc
+        if end < start or (end - start).days > 100:
+            raise FootballProviderError('Sportmonks date ranges are at most 100 days', 400)
+        params: Dict[str, Any] = {'include': self.FIXTURE_INCLUDES}
+        if league_id is not None:
+            params['filters'] = f'fixtureLeagues:{int(league_id)}'
+        return self._get(f'fixtures/between/{date_from}/{date_to}', params,
+                         cache_seconds or (self.COMPETITION_MATCHES_TTL if league_id is not None else self.MATCHES_TTL),
+                         'matches')
+
+    def fixture(self, fixture_id: int) -> Dict[str, Any]:
+        data = self._get(f'fixtures/{int(fixture_id)}', {'include': self.FIXTURE_INCLUDES + ';events'},
+                         self.MATCH_TTL, 'match', max_stale=3600)
+        if not isinstance(data, dict) or data.get('id') is None:
+            raise FootballProviderError('Match not found', 404)
+        return data
+
+    def leagues(self) -> List[Dict[str, Any]]:
+        """Leagues in the plan, each with its current season and country."""
+        return self._get('leagues', {'include': 'currentSeason;country'}, self.COMPETITIONS_TTL,
+                         'competitions', max_stale=7 * 86400)
+
+    def standings(self, season_id: int) -> List[Dict[str, Any]]:
+        return self._get(f'standings/seasons/{int(season_id)}', {'include': 'participant;details;group'},
+                         self.STANDINGS_TTL, 'standings', max_stale=86400)
+
+    def topscorers(self, season_id: int) -> List[Dict[str, Any]]:
+        return self._get(f'topscorers/seasons/{int(season_id)}', {'include': 'player;participant'},
+                         self.SCORERS_TTL, 'scorers', max_stale=86400)
+
+    def teams(self, season_id: int) -> List[Dict[str, Any]]:
+        return self._get(f'teams/seasons/{int(season_id)}', {'include': 'venue'}, self.TEAMS_TTL,
+                         'teams', max_stale=7 * 86400)
+
+    def _get(self, path: str, params: Dict[str, Any], cache_seconds: int, dataset: str,
+             max_stale: float = 6 * 3600) -> Any:
+        token = api_config.SPORTMONKS_API_TOKEN.strip()
+        if not token:
+            raise FootballProviderError('SPORTMONKS_API_TOKEN is not configured', 503)
+        key = f'{path}?{sorted(params.items())}'
+        url = f'{SPORTMONKS_BASE_URL}/{path.lstrip("/")}'
+
+        def load() -> Any:
+            collected: List[Any] = []
+            for page in range(1, self.MAX_PAGES + 1):
+                payload = _fetch_json(
+                    'sportmonks', url, {'Authorization': token},
+                    {**params, 'per_page': self.PER_PAGE, 'page': page},
+                    limiter=sportmonks_limiter, label='Sportmonks',
+                )
+                if not isinstance(payload, dict):
+                    raise FootballProviderError('Sportmonks returned an unexpected response')
+                limit = payload.get('rate_limit')
+                if isinstance(limit, dict) and limit.get('remaining') == 0:
+                    sportmonks_limiter.block_for(float(limit.get('resets_in_seconds') or 60))
+                data = payload.get('data')
+                # A request outside the plan can answer 200 with a message and no data
+                if data is None:
+                    return collected
+                if not isinstance(data, list):
+                    return data
+                collected.extend(data)
+                if not (payload.get('pagination') or {}).get('has_more'):
+                    break
+            return collected
+
+        return _cached_dataset('sportmonks', 'sportmonks', key, cache_seconds, max_stale, dataset, load)
+
+
 class FIFAProvider:
     # FIFA+ moved into DAZN in May-June 2026; FIFA's page explains how to watch it there
     id = 'fifa-plus'
@@ -713,7 +824,25 @@ class SNRTProvider:
 
 
 def provider_registry() -> List[Dict[str, Any]]:
+    sportmonks_enabled = SportmonksProvider().enabled
     return [
+        {
+            'id': 'sportmonks',
+            'name': 'Sportmonks',
+            'type': 'match_data',
+            'supportedContentTypes': ['competitions', 'fixtures', 'live_scores', 'match_events', 'standings',
+                                      'top_scorers', 'teams'],
+            'apiAvailable': sportmonks_enabled,
+            'playbackAvailable': False,
+            'geographicRestrictions': 'Competition coverage depends on the Sportmonks plan.',
+            'embeddingPermission': 'not_applicable',
+            'attributionRequirements': 'Follow Sportmonks terms.',
+            'termsUrl': 'https://www.sportmonks.com/',
+            'enabled': sportmonks_enabled,
+            'health': provider_health.snapshot('sportmonks'),
+            'rateLimit': {'perHour': sportmonks_limiter.limit, 'usedLastHour': sportmonks_limiter.used()},
+            'reason': None if sportmonks_enabled else 'Optional; configure SPORTMONKS_API_TOKEN to make it the main football source.',
+        },
         {
             'id': 'football-data',
             'name': 'football-data.org',

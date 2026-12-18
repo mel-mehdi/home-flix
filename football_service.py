@@ -13,6 +13,7 @@ from football_providers import (
     FootballProviderError,
     SNRTProvider,
     ScoreBatProvider,
+    SportmonksProvider,
     UEFATVProvider,
     collect_sources,
     football_data_limiter,
@@ -273,6 +274,250 @@ def _normalize_api_team(team: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------
+# Sportmonks (API v3). State ids are from docs.sportmonks.com/v3/definitions/states;
+# short names are not unique, so matches are classified by id.
+# ---------------------------------------------------------------------------
+_SM_LIVE_STATES = {2, 3, 4, 6, 9, 21, 22, 23, 25}   # 1st half, HT, break, ET, penalties, ET break, 2nd half, ET 2nd half, pens break
+_SM_FINISHED_STATES = {5, 7, 8, 14, 17}              # FT, AET, after penalties, walk over, awarded
+_SM_UPCOMING_STATES = {1}                            # not started
+_SM_COMPETITION_PREFIX = 'sportmonks:'
+
+
+def _sportmonks_ids(competition_id: str) -> Tuple[int, int]:
+    """(league id, season id) of a HomeFlix Sportmonks competition id 'sportmonks:<league>:<season>'."""
+    parts = competition_id.split(':')
+    if len(parts) != 3 or parts[0] != 'sportmonks' or not parts[1].isdigit() or not parts[2].isdigit():
+        raise FootballProviderError('Invalid competition identifier', 400)
+    return int(parts[1]), int(parts[2])
+
+
+def _sm_sides(fixture: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """(home, away) participants. Sportmonks gives meta.location, not an order to rely on."""
+    home: Dict[str, Any] = {}
+    away: Dict[str, Any] = {}
+    unplaced = []
+    for participant in fixture.get('participants') or []:
+        if not isinstance(participant, dict):
+            continue
+        location = (participant.get('meta') or {}).get('location')
+        if location == 'home':
+            home = participant
+        elif location == 'away':
+            away = participant
+        else:
+            unplaced.append(participant)
+    if not home and unplaced:
+        home = unplaced.pop(0)
+    if not away and unplaced:
+        away = unplaced.pop(0)
+    return home, away
+
+
+def _sm_team(participant: Dict[str, Any]) -> Dict[str, Any]:
+    name = participant.get('name') or 'Unknown team'
+    return {
+        'id': participant.get('id'),
+        'name': name,
+        'shortName': name,
+        'tla': participant.get('short_code'),
+        'crest': participant.get('image_path'),
+    }
+
+
+def _sm_kickoff(fixture: Dict[str, Any]) -> Optional[str]:
+    """Kickoff as an ISO UTC string. The Unix timestamp is preferred: starting_at has no timezone."""
+    stamp = fixture.get('starting_at_timestamp')
+    if isinstance(stamp, int) and not isinstance(stamp, bool):
+        return datetime.fromtimestamp(stamp, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    text = fixture.get('starting_at')
+    if isinstance(text, str) and len(text) >= 19:
+        return text[:19].replace(' ', 'T') + 'Z'
+    return None
+
+
+def _sm_score(fixture: Dict[str, Any]) -> Optional[Dict[str, Optional[int]]]:
+    """The CURRENT score (live, or final including extra time) as {'home', 'away'}."""
+    score: Dict[str, Optional[int]] = {'home': None, 'away': None}
+    for entry in fixture.get('scores') or []:
+        if not isinstance(entry, dict) or entry.get('description') != 'CURRENT':
+            continue
+        detail = entry.get('score')
+        for item in (detail if isinstance(detail, list) else [detail]):  # the docs show both shapes
+            if isinstance(item, dict) and item.get('participant') in ('home', 'away') \
+                    and isinstance(item.get('goals'), int):
+                score[item['participant']] = item['goals']
+    return score if score['home'] is not None or score['away'] is not None else None
+
+
+def _sm_minute(fixture: Dict[str, Any]) -> Optional[int]:
+    """Minute of play from the period that is ticking now; None when the clock is not running."""
+    for period in fixture.get('periods') or []:
+        if isinstance(period, dict) and period.get('ticking') and isinstance(period.get('minutes'), int):
+            return period['minutes']
+    return None
+
+
+def normalize_sportmonks_match(fixture: Dict[str, Any]) -> Dict[str, Any]:
+    """Convert one Sportmonks fixture (with participants, scores, state, league, periods) to HomeFlix's model."""
+    state = fixture.get('state') or {}
+    state_id = fixture.get('state_id') if isinstance(fixture.get('state_id'), int) else state.get('id')
+    status = ('LIVE' if state_id in _SM_LIVE_STATES else
+              'FINISHED' if state_id in _SM_FINISHED_STATES else
+              'UPCOMING' if state_id in _SM_UPCOMING_STATES else 'UNKNOWN')
+    home, away = _sm_sides(fixture)
+    league = fixture.get('league') or {}
+    raw_id = fixture.get('id')
+    return {
+        'id': f'sportmonks:{raw_id}' if raw_id is not None else None,
+        'provider': 'sportmonks',
+        'homeTeam': _sm_team(home),
+        'awayTeam': _sm_team(away),
+        'competition': {
+            'id': league.get('id') if league.get('id') is not None else fixture.get('league_id'),
+            'name': league.get('name') or 'Competition',
+            'code': league.get('short_code'),
+            'emblem': league.get('image_path'),
+        },
+        'kickoff': _sm_kickoff(fixture),
+        'status': status,
+        'statusDetail': state.get('name') or state.get('short_name') or 'UNKNOWN',
+        'minute': _sm_minute(fixture) if status == 'LIVE' else None,
+        'score': _sm_score(fixture) if status in ('LIVE', 'FINISHED') else None,
+        'source': 'sportmonks',
+        'lastUpdated': None,
+        'events': [],
+        'videos': [],
+        'playback': {
+            'available': False,
+            'type': None,
+            'provider': None,
+            'url': None,
+            'embedAllowed': False,
+        },
+    }
+
+
+# Sportmonks event type ids (docs.sportmonks.com/v3/definitions/types/events)
+def normalize_sportmonks_events(fixture: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Goals, cards, substitutions and VAR checks of a fixture fetched with include=events."""
+    home, away = _sm_sides(fixture)
+    names = {side.get('id'): side.get('name') for side in (home, away) if side.get('id') is not None}
+    kinds = {14: ('goal', None), 15: ('goal', 'Own goal'), 16: ('goal', 'Penalty'),
+             17: ('other', 'Missed penalty'), 18: ('substitution', 'in'), 19: ('card', 'Yellow card'),
+             20: ('card', 'Red card'), 21: ('card', 'Yellow/Red card'), 10: ('var', None)}
+    events = []
+    for event in fixture.get('events') or []:
+        if not isinstance(event, dict) or event.get('type_id') not in kinds:
+            continue  # penalty shootout entries and unknown types are left out
+        kind, detail = kinds[event['type_id']]
+        team_id = event.get('participant_id')
+        events.append(_event(kind, event.get('minute'), {'id': team_id, 'name': names.get(team_id)},
+                             event.get('player_name'), detail, event.get('extra_minute')))
+    return sorted(events, key=lambda event: (event['minute'] is None, event['minute'] or 0, event['extraMinute'] or 0))
+
+
+def normalize_sportmonks_team(team: Dict[str, Any], competition_id: Any = None) -> Dict[str, Any]:
+    raw_id = team.get('id')
+    name = team.get('name') or 'Unknown team'
+    return {
+        'id': f'sportmonks:{raw_id}' if raw_id is not None else None,
+        'provider': 'sportmonks',
+        'competitionId': competition_id,
+        'name': name,
+        'shortName': name,
+        'tla': team.get('short_code'),
+        'crest': team.get('image_path'),
+        'venue': (team.get('venue') or {}).get('name'),
+        'founded': team.get('founded') if isinstance(team.get('founded'), int) else None,
+        'lastUpdated': None,
+    }
+
+
+def normalize_sportmonks_competition(league: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """A competition-card entry, or None for a league without a current season (nothing to show)."""
+    season = league.get('currentSeason') or league.get('currentseason') or {}
+    league_id, season_id = league.get('id'), season.get('id')
+    if not isinstance(league_id, int) or not isinstance(season_id, int):
+        return None
+    country = league.get('country') or {}
+    return {
+        'id': f'sportmonks:{league_id}:{season_id}',
+        'provider': 'sportmonks',
+        'name': league.get('name') or 'Competition',
+        'code': league.get('short_code'),
+        'emblem': league.get('image_path'),
+        'area': {'name': country.get('name') or '', 'flag': country.get('image_path')},
+        'plan': None,
+        'currentSeason': {'startDate': season.get('starting_at'), 'endDate': season.get('ending_at')},
+    }
+
+
+# Sportmonks standing-detail type ids (docs.sportmonks.com/v3/definitions/types/standings)
+_SM_STANDING_FIELDS = {129: 'playedGames', 130: 'won', 131: 'draw', 132: 'lost', 133: 'goalsFor',
+                       134: 'goalsAgainst', 179: 'goalDifference'}
+
+
+def normalize_sportmonks_standings(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Standing rows (include=participant;details;group) in football-data.org's table shape."""
+    groups: Dict[Any, Dict[str, Any]] = {}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        participant = row.get('participant') or {}
+        entry = {
+            'position': row.get('position'),
+            'team': _sm_team(participant),
+            'playedGames': None, 'won': None, 'draw': None, 'lost': None,
+            'goalsFor': None, 'goalsAgainst': None, 'goalDifference': None,
+            'points': row.get('points'),
+        }
+        for detail in row.get('details') or []:
+            field = _SM_STANDING_FIELDS.get((detail or {}).get('type_id'))
+            if field and isinstance(detail.get('value'), int):
+                entry[field] = detail['value']
+        if entry['goalDifference'] is None and entry['goalsFor'] is not None and entry['goalsAgainst'] is not None:
+            entry['goalDifference'] = entry['goalsFor'] - entry['goalsAgainst']
+        group = groups.setdefault(row.get('group_id'), {'type': 'TOTAL', 'group': None, 'table': []})
+        group['group'] = group['group'] or (row.get('group') or {}).get('name')
+        group['table'].append(entry)
+    tables = list(groups.values())
+    for table in tables:
+        table['table'].sort(key=lambda entry: (entry['position'] is None, entry['position'] or 0))
+    if len(tables) <= 1:  # one table needs no "Group" heading
+        for table in tables:
+            table['group'] = None
+    return {'provider': 'sportmonks', 'standings': tables}
+
+
+_SM_GOALS_TOPSCORER, _SM_ASSISTS_TOPSCORER = 208, 209
+
+
+def normalize_sportmonks_scorers(rows: List[Dict[str, Any]], limit: int = 10) -> List[Dict[str, Any]]:
+    """Top scorers (include=player;participant): goal rows ranked, with assists matched by player."""
+    assists = {row.get('player_id'): row.get('total') for row in rows or []
+               if isinstance(row, dict) and row.get('type_id') == _SM_ASSISTS_TOPSCORER}
+    goals = [row for row in rows or [] if isinstance(row, dict) and row.get('type_id') == _SM_GOALS_TOPSCORER]
+    goals.sort(key=lambda row: (row.get('position') is None, row.get('position') or 0))
+    scorers = []
+    for row in goals[:limit]:
+        player, team = row.get('player') or {}, row.get('participant') or {}
+        total = row.get('total')
+        assist = assists.get(row.get('player_id'))
+        scorers.append({
+            'playerName': player.get('display_name') or player.get('common_name') or player.get('name')
+                          or 'Unknown player',
+            'nationality': None,
+            'team': {'id': team.get('id'), 'name': team.get('name'), 'shortName': team.get('name'),
+                     'crest': team.get('image_path')},
+            'goals': total if isinstance(total, int) else None,
+            'assists': assist if isinstance(assist, int) else None,
+            'penalties': None,
+            'playedMatches': None,
+        })
+    return scorers
+
+
 class FootballFixturesService:
     # Yesterday-to-tomorrow carries live scores: one football-data.org call a minute at most
     LIVE_TTL = 60
@@ -284,9 +529,12 @@ class FootballFixturesService:
 
     def __init__(self, football_data: Optional[FootballDataService] = None,
                  api_football: Optional[APIFootballProvider] = None,
-                 store: Optional[FootballStore] = None):
+                 store: Optional[FootballStore] = None,
+                 sportmonks: Optional[SportmonksProvider] = None):
         self.football_data = football_data or FootballDataService()
         self.api_football = api_football or APIFootballProvider()
+        # Main source when SPORTMONKS_API_TOKEN is set; football-data.org is the fallback
+        self.sportmonks = sportmonks or SportmonksProvider()
         # Saved copies in the database; None (tests) keeps everything in memory
         self.store = store
         self._warm_lock = threading.Lock()
@@ -327,7 +575,8 @@ class FootballFixturesService:
 
     def teams(self, competition_id: str) -> List[Dict[str, Any]]:
         """Teams of one competition, as its provider lists them."""
-        provider = 'api-football' if competition_id.startswith('api-football:') else 'football-data'
+        provider = ('sportmonks' if competition_id.startswith(_SM_COMPETITION_PREFIX) else
+                    'api-football' if competition_id.startswith('api-football:') else 'football-data')
         try:
             with collect_sources() as fetched:
                 teams = self._fetch_teams(competition_id)
@@ -339,6 +588,10 @@ class FootballFixturesService:
         return teams
 
     def _fetch_teams(self, competition_id: str) -> List[Dict[str, Any]]:
+        if competition_id.startswith(_SM_COMPETITION_PREFIX):
+            _, season_id = _sportmonks_ids(competition_id)
+            return [normalize_sportmonks_team(team, competition_id) for team in self.sportmonks.teams(season_id)
+                    if isinstance(team, dict)]
         if competition_id.startswith('api-football:'):
             parts = competition_id.split(':')
             if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
@@ -370,7 +623,7 @@ class FootballFixturesService:
         enriched = []
         for item in competitions:
             raw_id = str(item.get('id'))
-            key = raw_id if raw_id.startswith('api-football:') else f'football-data:{raw_id}'
+            key = raw_id if raw_id.startswith(('api-football:', _SM_COMPETITION_PREFIX)) else f'football-data:{raw_id}'
             enriched.append({**item, 'teamCount': counts.get(key)})
         return enriched
 
@@ -433,11 +686,23 @@ class FootballFixturesService:
         """The next (kind='upcoming') or latest (kind='recent') matches of one competition."""
         if kind not in ('upcoming', 'recent'):
             raise FootballProviderError('kind must be upcoming or recent', 400)
+        if competition_id.startswith(_SM_COMPETITION_PREFIX):
+            league_id, _ = _sportmonks_ids(competition_id)
+            today = datetime.now(timezone.utc).date()
+            # A season's fixtures are long lists: ask for the 90 days on the side that is wanted
+            start, end = (today, today + timedelta(days=90)) if kind == 'upcoming' \
+                else (today - timedelta(days=90), today)
+            raw = self.sportmonks.fixtures_between(start.isoformat(), end.isoformat(), league_id=league_id)
+            return self._pick_competition_matches(
+                [normalize_sportmonks_match(fixture) for fixture in raw if isinstance(fixture, dict)], kind, limit)
         if not competition_id.isdigit():
-            raise FootballProviderError('Fixtures are only available for football-data.org competitions', 404)
+            raise FootballProviderError('Fixtures are only available for football-data.org and Sportmonks competitions', 404)
         raw = self.football_data.competition_matches(
             int(competition_id), 'SCHEDULED,TIMED' if kind == 'upcoming' else 'FINISHED')
-        matches = [normalize_football_data_match(match) for match in raw]
+        return self._pick_competition_matches([normalize_football_data_match(match) for match in raw], kind, limit)
+
+    @staticmethod
+    def _pick_competition_matches(matches: List[Dict[str, Any]], kind: str, limit: int) -> List[Dict[str, Any]]:
         if kind == 'upcoming':
             started_by = datetime.now(timezone.utc) - _UPCOMING_GRACE
             matches = [match for match in matches
@@ -448,6 +713,9 @@ class FootballFixturesService:
 
     def scorers(self, competition_id: str) -> List[Dict[str, Any]]:
         """Top scorers of one competition, when its provider supplies them."""
+        if competition_id.startswith(_SM_COMPETITION_PREFIX):
+            _, season_id = _sportmonks_ids(competition_id)
+            return normalize_sportmonks_scorers(self.sportmonks.topscorers(season_id))
         if not competition_id.isdigit():
             raise FootballProviderError('Top scorers are only available for football-data.org competitions', 404)
         payload = self.football_data.scorers(int(competition_id))
@@ -467,6 +735,27 @@ class FootballFixturesService:
         return scorers
 
     def _fetch_competitions(self) -> List[Dict[str, Any]]:
+        """Sportmonks' leagues first (when configured), then the others that it does not list."""
+        primary: List[Dict[str, Any]] = []
+        if self.sportmonks.enabled:
+            try:
+                primary = [item for item in map(normalize_sportmonks_competition, self.sportmonks.leagues())
+                           if item]
+            except FootballProviderError as exc:
+                logger.info('Sportmonks competitions unavailable (%s); using the other providers', exc)
+        try:
+            others = self._fetch_other_competitions()
+        except FootballProviderError:
+            if not primary:
+                raise
+            return primary
+        listed = {((item.get('name') or '').casefold(), ((item.get('area') or {}).get('name') or '').casefold())
+                  for item in primary}
+        return primary + [item for item in others
+                          if ((item.get('name') or '').casefold(),
+                              ((item.get('area') or {}).get('name') or '').casefold()) not in listed]
+
+    def _fetch_other_competitions(self) -> List[Dict[str, Any]]:
         try:
             competitions = self.football_data.competitions()
         except FootballProviderError:
@@ -516,6 +805,11 @@ class FootballFixturesService:
 
     def matches(self, window: str = 'upcoming') -> List[Dict[str, Any]]:
         date_from, date_to = self._date_window(window)
+        if self.sportmonks.enabled:
+            found = self._sportmonks_matches(window, date_from, date_to)
+            if found:
+                return found
+            # Sportmonks failed, is out of plan for these leagues, or has nothing: football-data.org answers
         try:
             with collect_sources() as fetched:
                 matches = self.football_data.matches(date_from.isoformat(), date_to.isoformat())
@@ -583,13 +877,53 @@ class FootballFixturesService:
             normalized = [match for match in normalized if match['status'] == 'FINISHED']
         return sorted(normalized, key=lambda match: match.get('kickoff') or '')
 
+    def _sportmonks_matches(self, window: str, date_from, date_to) -> List[Dict[str, Any]]:
+        """The window's matches from Sportmonks, or [] when it fails or has none (never raises)."""
+        try:
+            with collect_sources() as fetched:
+                if window == 'live':
+                    raw = self.sportmonks.live_fixtures()
+                else:
+                    raw = self.sportmonks.fixtures_between(date_from.isoformat(), date_to.isoformat())
+                    # The 14-day window is cached for minutes; yesterday to tomorrow is kept fresher so
+                    # scores and kickoffs of today's matches are current. Its copies win.
+                    today = datetime.now(timezone.utc).date()
+                    try:
+                        around_today = self.sportmonks.fixtures_between(
+                            (today - timedelta(days=1)).isoformat(), (today + timedelta(days=1)).isoformat(),
+                            cache_seconds=self.sportmonks.LIVE_TTL)
+                    except FootballProviderError as exc:
+                        logger.info('Using the long-range Sportmonks answer only: %s', exc)
+                        around_today = []
+                    fresh = {item.get('id') for item in around_today if isinstance(item, dict)}
+                    raw = [item for item in raw if isinstance(item, dict) and item.get('id') not in fresh] \
+                        + [item for item in around_today if isinstance(item, dict)]
+        except FootballProviderError as exc:
+            logger.info('Sportmonks matches unavailable (%s); using football-data.org', exc)
+            return []
+        if window == 'live' and fetched and all(entry.get('stale') for entry in fetched):
+            return []  # a saved copy can't tell which matches are being played now
+        normalized = [normalize_sportmonks_match(fixture) for fixture in raw if isinstance(fixture, dict)]
+        if window != 'live':
+            self._save('matches', 'sportmonks', 'matches', fetched,
+                       self.store.save_matches if self.store else None, normalized)
+        if window == 'live':
+            normalized = [match for match in normalized if match['status'] == 'LIVE']
+        elif window in ('upcoming', 'week'):
+            started_by = datetime.now(timezone.utc) - _UPCOMING_GRACE
+            normalized = [match for match in normalized
+                          if match['status'] == 'UPCOMING' and not _kicked_off_before(match, started_by)]
+        else:  # recent
+            normalized = [match for match in normalized if match['status'] == 'FINISHED']
+        return sorted(normalized, key=lambda match: match.get('kickoff') or '')
+
     def match(self, provider_match_id: str) -> Dict[str, Any]:
         provider_match_id = provider_match_id.strip()
         if provider_match_id.isdigit():
             # A link with only the number: football-data.org is the main source of match ids
             provider_match_id = f'football-data:{provider_match_id}'
         provider, separator, raw_id = provider_match_id.partition(':')
-        if not separator or provider not in ('football-data', 'api-football') or not raw_id.isdigit():
+        if not separator or provider not in ('football-data', 'api-football', 'sportmonks') or not raw_id.isdigit():
             raise FootballProviderError('This match link is not valid. Open the match from the fixtures list.', 404)
         try:
             with collect_sources() as fetched:
@@ -602,6 +936,11 @@ class FootballFixturesService:
         return match
 
     def _fetch_match(self, provider: str, raw_id: int) -> Dict[str, Any]:
+        if provider == 'sportmonks':
+            fixture = self.sportmonks.fixture(raw_id)
+            match = normalize_sportmonks_match(fixture)
+            match['events'] = normalize_sportmonks_events(fixture)
+            return match
         if provider == 'api-football':
             details = self.api_football.match_details(raw_id)
             match = normalize_api_football_match(details['fixture'])
@@ -617,6 +956,9 @@ class FootballFixturesService:
         return normalize_football_data_match(match)
 
     def standings(self, competition_id: str) -> Dict[str, Any]:
+        if competition_id.startswith(_SM_COMPETITION_PREFIX):
+            _, season_id = _sportmonks_ids(competition_id)
+            return normalize_sportmonks_standings(self.sportmonks.standings(season_id))
         if competition_id.startswith('api-football:'):
             parts = competition_id.split(':')
             if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
@@ -699,6 +1041,6 @@ def sports_provider_registry() -> List[Dict[str, Any]]:
     store = football_fixtures_service.store
     if store is not None:
         for provider in providers:
-            if provider.get('id') in ('football-data', 'api-football'):
+            if provider.get('id') in ('football-data', 'api-football', 'sportmonks'):
                 provider['lastSync'] = store.last_sync(provider['id'])
     return providers
