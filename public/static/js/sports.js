@@ -85,15 +85,24 @@
     // sends the seconds played when it answered (elapsedSeconds), counted on from the answer's arrival.
     const CLOCK_LIMIT_SECONDS = 135 * 60;  // past extra time and its added minutes: data that is out of date
 
+    // Two ways to the moment the clock read 00:00. The half's start time is exact, but is used only
+    // when it agrees (within 2 minutes) with the minute Sportmonks itself reports; otherwise the clock
+    // counts on from the seconds played when Sportmonks answered (asOf, else this answer's arrival).
+    const CLOCK_AGREEMENT_MS = 120000;
+
     function clockStart(match) {
         const clock = match && match.status === 'LIVE' && match.clock;
         if (!clock || typeof clock !== 'object') return null;
-        let start = null;
         const periodStart = clock.periodStartedAt ? Date.parse(clock.periodStartedAt) : NaN;
-        if (!Number.isNaN(periodStart) && Number.isInteger(clock.countsFrom)) {
-            start = periodStart - clock.countsFrom * 60000;
-        } else if (Number.isInteger(clock.elapsedSeconds) && clock.receivedAt) {
-            start = clock.receivedAt - clock.elapsedSeconds * 1000;
+        const fromPeriod = !Number.isNaN(periodStart) && Number.isInteger(clock.countsFrom)
+            ? periodStart - clock.countsFrom * 60000 : null;
+        const asOf = clock.asOf ? Date.parse(clock.asOf) : NaN;
+        const measuredAt = Number.isNaN(asOf) ? clock.receivedAt : asOf;
+        const fromSeconds = Number.isInteger(clock.elapsedSeconds) && measuredAt
+            ? measuredAt - clock.elapsedSeconds * 1000 : null;
+        let start = fromPeriod;
+        if (start === null || (fromSeconds !== null && Math.abs(start - fromSeconds) > CLOCK_AGREEMENT_MS)) {
+            start = fromSeconds;
         }
         if (start === null) return null;
         const elapsed = (Date.now() - start) / 1000;

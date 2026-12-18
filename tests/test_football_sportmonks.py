@@ -418,6 +418,17 @@ class ServiceTests(unittest.TestCase):
         ]
         self.assertEqual([m['id'] for m in self.service.matches('live')], ['football-data:902', 'sportmonks:21'])
 
+    def test_live_clocks_say_when_sportmonks_answered(self):
+        self.sportmonks.live_fixtures.return_value = [fixture(
+            22, state_id=22, home_goals=0, away_goals=0,
+            periods=[{'ticking': True, 'minutes': 83, 'seconds': 24, 'counts_from': 45, 'started': 1797166800}])]
+        with patch('football_service.collect_sources') as collect:
+            collect.return_value.__enter__.return_value = [
+                {'provider': 'sportmonks', 'dataset': 'livescores', 'fetchedAt': '2026-12-18T21:00:05Z', 'stale': False}]
+            live = self.service._sportmonks_matches('live', None, None)[0]
+        self.assertEqual(live[0]['clock']['asOf'], '2026-12-18T21:00:05Z')
+        self.assertEqual(live[0]['clock']['elapsedSeconds'], 83 * 60 + 24)
+
     def test_live_uses_the_fallback_when_sportmonks_has_no_games_that_day(self):
         self.sportmonks.live_fixtures.return_value = []
         self.sportmonks.fixtures_between.return_value = []

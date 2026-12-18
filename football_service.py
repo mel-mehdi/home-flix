@@ -68,6 +68,17 @@ def _kicked_off_before(match: Dict[str, Any], moment: datetime) -> bool:
     return start < moment
 
 
+def _stamp_clocks(matches: List[Dict[str, Any]], fetched: List[Dict[str, Any]]) -> None:
+    """Adds clock.asOf: when Sportmonks' answer was fetched (a cached answer keeps its first fetch
+    time). The page counts the clock on from elapsedSeconds at that moment."""
+    times = sorted(entry['fetchedAt'] for entry in fetched or []
+                   if entry.get('provider') == 'sportmonks' and entry.get('fetchedAt'))
+    as_of = times[0] if times else datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    for match in matches:
+        if isinstance(match.get('clock'), dict):
+            match['clock']['asOf'] = as_of
+
+
 def _same_game_key(match: Dict[str, Any]) -> Optional[Tuple[str, datetime]]:
     """(competition name, kickoff in UTC): the same game from two providers, whose ids and team names
     differ ('Werder Bremen' and 'SV Werder Bremen'). None when either is unknown."""
@@ -1021,6 +1032,7 @@ class FootballFixturesService:
                        self.store.save_matches if self.store else None, normalized)
         if window == 'live':
             normalized = [match for match in normalized if match['status'] == 'LIVE']
+            _stamp_clocks(normalized, fetched)
         elif window in ('upcoming', 'week'):
             started_by = datetime.now(timezone.utc) - _UPCOMING_GRACE
             normalized = [match for match in normalized
@@ -1040,6 +1052,7 @@ class FootballFixturesService:
         try:
             with collect_sources() as fetched:
                 match = self._fetch_match(provider, int(raw_id))
+            _stamp_clocks([match], fetched)
         except FootballProviderError as exc:
             return self._from_store(f'match:{provider_match_id}', provider, 'match',
                                     lambda: self.store.load_match(provider_match_id), exc)
