@@ -27,7 +27,7 @@
     </style>
 </head>
 <body>
-    {% with active=none %}{% include '_subpage_nav.html' %}{% endwith %}
+    {% with active='anime' %}{% include '_subpage_nav.html' %}{% endwith %}
 
     <div class="anime-info">
         {% if anime.poster %}<img class="anime-info-poster" src="{{ anime.poster }}" alt="">{% endif %}

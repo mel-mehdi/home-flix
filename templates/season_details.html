@@ -354,7 +354,7 @@
     <link rel="stylesheet" href="/css/theme.css?v={{ asset_version }}">
 </head>
 <body>
-    {% with active='tv' %}{% include '_subpage_nav.html' %}{% endwith %}
+    {% with active=nav_active or 'tv' %}{% include '_subpage_nav.html' %}{% endwith %}
 
     <button class="back-button" onclick="window.location.href='/series/{{ imdb_id }}'">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">

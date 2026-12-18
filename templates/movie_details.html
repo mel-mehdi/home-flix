@@ -250,7 +250,7 @@
 </head>
 <body>
     <!-- Header -->
-    {% with active='movie', solid=true %}{% include '_subpage_nav.html' %}{% endwith %}
+    {% with active=nav_active or 'movie', solid=true %}{% include '_subpage_nav.html' %}{% endwith %}
 
     <div class="movie-details-page">
         <!-- Hero Section -->

@@ -891,6 +891,11 @@ def _is_anime(details: Dict[str, Any]) -> bool:
     return 16 in genre_ids and details.get('original_language') == 'ja'
 
 
+def _nav_section(details: Dict[str, Any], default: str) -> str:
+    """The top-nav link to underline on a title page: Anime for anime, else `default`."""
+    return 'anime' if details and _is_anime(details) else default
+
+
 def _emnex_next_season(entry: Dict[str, Any], hops: int = 3) -> Optional[int]:
     """The next season after an AniList entry: its sequel, skipping films and specials
     in between (Demon Slayer: season 1 → Mugen Train film → Mugen Train TV arc)."""
@@ -1642,7 +1647,9 @@ def series_details(imdb_id):
             series_dict['trailer_key'] = _pick_trailer_key(series_data)
             series_dict['more_like_this'] = _more_like_this(series_data, 'tv')
 
-        return render_template('series_details.html', series=series_dict, imdb_id=imdb_id, my_list=my_list)
+        nav_active = _nav_section(series_data, 'tv') if tmdb_id else 'tv'
+        return render_template('series_details.html', series=series_dict, imdb_id=imdb_id, my_list=my_list,
+                               nav_active=nav_active)
     except Exception as e:
         logger.error(f"Error in series_details: {e}")
         return f"Error: {e}", 500
@@ -1716,7 +1723,9 @@ def movie_details(imdb_id):
             movie_dict['trailer_key'] = _pick_trailer_key(movie_data)
             movie_dict['more_like_this'] = _more_like_this(movie_data, 'movie')
 
-        return render_template('movie_details.html', movie=movie_dict, imdb_id=imdb_id, my_list=my_list)
+        nav_active = _nav_section(movie_data, 'movie') if tmdb_id else 'movie'
+        return render_template('movie_details.html', movie=movie_dict, imdb_id=imdb_id, my_list=my_list,
+                               nav_active=nav_active)
     except Exception as e:
         logger.error(f"Error in movie_details: {e}")
         return f"Error: {e}", 500
@@ -1785,12 +1794,19 @@ def season_episodes(imdb_id, season_number):
                     'imdb_id': imdb_id
                 }
             
+            try:  # the season answer has no genres: the show's details say if it is anime
+                nav_active = _nav_section(_tmdb_details(tmdb_id, 'tv'), 'tv')
+            except Exception as exc:
+                logger.warning("TMDB lookup failed for tv %s: %s", tmdb_id, exc)
+                nav_active = 'tv'
+
             return render_template('season_details.html',
                                  series=series_dict,
                                  season=season_info,
                                  imdb_id=imdb_id,
                                  tmdb_id=tmdb_id,
-                                 details_unavailable=not season_data)
+                                 details_unavailable=not season_data,
+                                 nav_active=nav_active)
 
         return "Season details are unavailable for this series", 404
     except Exception as e:
