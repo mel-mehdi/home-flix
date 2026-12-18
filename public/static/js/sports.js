@@ -680,7 +680,7 @@
         } catch (error) {
             competitionState.cache.delete(key);
             if (error.status === 404) {
-                content = createPanelMessage(COMPETITION_TABS[tab].unavailable);
+                content = tab === 'standings' ? createNoTableMessage() : createPanelMessage(COMPETITION_TABS[tab].unavailable);
             } else if (error.status === 429) {
                 // Nothing saved yet and the free plan's 10 requests a minute are used up: try again by itself
                 retryIn = 20;
@@ -748,6 +748,29 @@
         return box;
     }
 
+    // No table: play-offs and cups are knockout rounds, and a tournament has none between editions
+    // (Sportmonks sends an empty list, football-data.org a 404). Its matches are still in the other tabs
+    function createNoTableMessage() {
+        const box = createPanelMessage('This competition has no league table right now. Play-offs and cups ' +
+            'are played as knockout rounds, and tournaments have no table between editions.');
+        const actions = document.createElement('div');
+        actions.className = 'sports-cd-message-actions';
+        [['fixtures', 'See fixtures'], ['results', 'See results']].forEach(([tab, label]) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'sports-cc-button';
+            button.textContent = label;
+            button.addEventListener('click', () => {
+                selectCompetitionTab(tab);
+                const target = document.getElementById(`cdTab-${tab}`);
+                if (target) target.focus();
+            });
+            actions.append(button);
+        });
+        box.append(actions);
+        return box;
+    }
+
     // Usual places by league format. Cup winners and extra European places can change them,
     // which the legend says. `bottom` counts from the foot of the table.
     const STANDING_ZONES = {
@@ -788,7 +811,7 @@
     function renderStandingsTab(payload, competition) {
         const tables = (Array.isArray(payload.standings) ? payload.standings : [])
             .filter(table => table.type === 'TOTAL' && Array.isArray(table.table) && table.table.length);
-        if (!tables.length) return createPanelMessage(COMPETITION_TABS.standings.unavailable);
+        if (!tables.length) return createNoTableMessage();
         const code = (payload.competition && payload.competition.code) || competition.code;
         const useZones = tables.length === 1;
         const usedZones = new Set();

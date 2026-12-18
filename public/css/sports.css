@@ -2278,6 +2278,12 @@ body.sports-dialog-open {
     margin: 0;
 }
 
+.sports-cd-message-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
 .sports-cd-saved {
     margin: 0 0 12px;
     padding: 8px 12px;
