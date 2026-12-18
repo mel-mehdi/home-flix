@@ -347,9 +347,11 @@ def _fetch_json(provider: str, url: str, headers: Dict[str, str], params: Dict[s
         except requests.RequestException as exc:
             status = response.status_code if response is not None else 502
             if response is not None and 400 <= status < 500:
-                provider_health.failure(provider, f'HTTP {status}')
-                logger.warning('%s request failed (HTTP %s)', name, status)
-                raise FootballProviderError(f'{name} rejected the request', status) from exc
+                reason = _provider_reason(response)
+                detail = f'HTTP {status}: {reason}' if reason else f'HTTP {status}'
+                provider_health.failure(provider, detail)
+                logger.warning('%s request failed (%s)', name, detail)
+                raise FootballProviderError(f'{name} rejected the request ({detail})', status) from exc
             last_error = FootballProviderError(f'{name} is unavailable', 502)
             wait = _retry_wait(attempt)
         except ValueError as exc:
@@ -362,6 +364,27 @@ def _fetch_json(provider: str, url: str, headers: Dict[str, str], params: Dict[s
     provider_health.failure(provider, str(last_error))
     logger.warning('%s request failed: %s', name, last_error)
     raise last_error
+
+
+def _provider_reason(response) -> Optional[str]:
+    """The provider's own short explanation of a refused request ("Your API token is invalid." ...).
+
+    Shown to visitors and logged, so any configured key is cut out and the text is kept short.
+    """
+    try:
+        body = response.json()
+    except Exception:  # no JSON body: the status code alone will do
+        return None
+    if not isinstance(body, dict):
+        return None
+    reason = next((body[key] for key in ('message', 'error') if isinstance(body.get(key), str)), None)
+    if not reason:
+        return None
+    for secret in (api_config.FOOTBALL_DATA_API_KEY, api_config.SPORTMONKS_API_TOKEN, api_config.API_FOOTBALL_KEY):
+        if secret and secret.strip():
+            reason = reason.replace(secret.strip(), '[key]')
+    reason = ' '.join(reason.split())
+    return reason[:160] + ('…' if len(reason) > 160 else '')
 
 
 def _reset_seconds(response) -> Optional[float]:

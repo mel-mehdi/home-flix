@@ -805,11 +805,26 @@ class FootballFixturesService:
 
     def matches(self, window: str = 'upcoming') -> List[Dict[str, Any]]:
         date_from, date_to = self._date_window(window)
-        if self.sportmonks.enabled:
-            found = self._sportmonks_matches(window, date_from, date_to)
-            if found:
-                return found
-            # Sportmonks failed, is out of plan for these leagues, or has nothing: football-data.org answers
+        if not self.sportmonks.enabled:
+            return self._other_matches(window, date_from, date_to)
+        found, sportmonks_error = self._sportmonks_matches(window, date_from, date_to)
+        if found:
+            return found
+        # Sportmonks failed, is out of plan for these leagues, or has nothing: football-data.org may have some
+        try:
+            return self._other_matches(window, date_from, date_to)
+        except FootballProviderError as exc:
+            if sportmonks_error is None:
+                # Sportmonks answered and there are none (e.g. no live match right now): that is the answer,
+                # whatever the fallback says
+                logger.info('Sportmonks has no %s matches; the fallback failed too: %s', window, exc)
+                return []
+            # Both failed: report Sportmonks first, it is the source that should have answered
+            raise FootballProviderError(f'{sportmonks_error} (fallback: {exc})',
+                                        sportmonks_error.status_code) from None
+
+    def _other_matches(self, window: str, date_from, date_to) -> List[Dict[str, Any]]:
+        """football-data.org's matches for the window, with API-Football for extra live scores."""
         try:
             with collect_sources() as fetched:
                 matches = self.football_data.matches(date_from.isoformat(), date_to.isoformat())
@@ -877,8 +892,9 @@ class FootballFixturesService:
             normalized = [match for match in normalized if match['status'] == 'FINISHED']
         return sorted(normalized, key=lambda match: match.get('kickoff') or '')
 
-    def _sportmonks_matches(self, window: str, date_from, date_to) -> List[Dict[str, Any]]:
-        """The window's matches from Sportmonks, or [] when it fails or has none (never raises)."""
+    def _sportmonks_matches(self, window: str, date_from,
+                            date_to) -> Tuple[List[Dict[str, Any]], Optional[FootballProviderError]]:
+        """(the window's matches from Sportmonks, None), or ([], the error) when it failed. Never raises."""
         try:
             with collect_sources() as fetched:
                 if window == 'live':
@@ -899,10 +915,12 @@ class FootballFixturesService:
                     raw = [item for item in raw if isinstance(item, dict) and item.get('id') not in fresh] \
                         + [item for item in around_today if isinstance(item, dict)]
         except FootballProviderError as exc:
-            logger.info('Sportmonks matches unavailable (%s); using football-data.org', exc)
-            return []
+            logger.info('Sportmonks matches unavailable (%s); trying football-data.org', exc)
+            return [], exc
         if window == 'live' and fetched and all(entry.get('stale') for entry in fetched):
-            return []  # a saved copy can't tell which matches are being played now
+            # A saved copy can't tell which matches are being played now
+            return [], FootballProviderError(
+                'Live scores are unavailable right now: the Sportmonks request limit was reached', 503)
         normalized = [normalize_sportmonks_match(fixture) for fixture in raw if isinstance(fixture, dict)]
         if window != 'live':
             self._save('matches', 'sportmonks', 'matches', fetched,
@@ -915,7 +933,7 @@ class FootballFixturesService:
                           if match['status'] == 'UPCOMING' and not _kicked_off_before(match, started_by)]
         else:  # recent
             normalized = [match for match in normalized if match['status'] == 'FINISHED']
-        return sorted(normalized, key=lambda match: match.get('kickoff') or '')
+        return sorted(normalized, key=lambda match: match.get('kickoff') or ''), None
 
     def match(self, provider_match_id: str) -> Dict[str, Any]:
         provider_match_id = provider_match_id.strip()

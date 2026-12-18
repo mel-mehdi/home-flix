@@ -1255,7 +1255,10 @@
         });
         const failures = results.filter(result => result.status === 'rejected');
         if (failures.length) {
-            setStatus('Some football data is unavailable. The server needs SPORTMONKS_API_TOKEN (or FOOTBALL_DATA_API_KEY) for fixtures and competitions; official video destinations remain available.', true);
+            // The server's own reasons (which provider refused, and why), each once
+            const reasons = [...new Set(failures.map(result => result.reason && result.reason.message).filter(Boolean))];
+            const detail = reasons.length ? ` Reason: ${reasons.slice(0, 2).join(' · ')}` : '';
+            setStatus(`Some football data is unavailable.${detail} Official video destinations remain available.`, true);
         } else if (scoreBatUnavailable) {
             setStatus('Football data loaded, but ScoreBat highlights are unavailable right now.', true);
         } else {

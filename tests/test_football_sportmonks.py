@@ -209,6 +209,17 @@ class ProviderRequestTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 403)
         self.assertNotIn(TOKEN, str(raised.exception))
 
+    def test_a_refusal_carries_the_providers_reason_without_the_token(self):
+        body = {'message': f'Token {TOKEN} is not allowed to use include periods.'}
+        with patch.object(football_providers.requests, 'get', return_value=_response(status=400, payload=body)):
+            with self.assertRaises(FootballProviderError) as raised:
+                SportmonksProvider().live_fixtures()
+        message = str(raised.exception)
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertIn('HTTP 400: Token [key] is not allowed to use include periods.', message)
+        self.assertNotIn(TOKEN, message)
+        self.assertNotIn(TOKEN, str(football_providers.provider_health.snapshot('sportmonks')))
+
     def test_an_answer_without_data_is_an_empty_list(self):
         with patch.object(football_providers.requests, 'get',
                           return_value=_response(payload={'message': 'No result(s) found'})):
@@ -326,6 +337,28 @@ class ServiceTests(unittest.TestCase):
         self.sportmonks.topscorers.return_value = []
         self.service.scorers('sportmonks:501:7')
         self.sportmonks.topscorers.assert_called_once_with(7)
+
+    def test_no_live_match_on_sportmonks_is_not_turned_into_the_fallbacks_error(self):
+        # Sportmonks answered: nothing is being played. football-data.org refusing must not make it a 400.
+        self.sportmonks.live_fixtures.return_value = []
+        self.football_data.matches.side_effect = FootballProviderError(
+            'football-data.org rejected the request (HTTP 400: Your API token is invalid.)', 400)
+        self.assertEqual(self.service.matches('live'), [])
+
+    def test_when_both_fail_the_error_names_sportmonks_first_with_its_status(self):
+        self.sportmonks.live_fixtures.side_effect = FootballProviderError(
+            'Sportmonks rejected the request (HTTP 401: Unauthenticated.)', 401)
+        self.football_data.matches.side_effect = FootballProviderError('FOOTBALL_DATA_API_KEY is not configured', 503)
+        with self.assertRaises(FootballProviderError) as raised:
+            self.service.matches('live')
+        self.assertEqual(raised.exception.status_code, 401)
+        self.assertTrue(str(raised.exception).startswith('Sportmonks rejected the request (HTTP 401'))
+        self.assertIn('fallback: FOOTBALL_DATA_API_KEY is not configured', str(raised.exception))
+
+    def test_the_fallback_still_answers_when_sportmonks_fails(self):
+        self.sportmonks.live_fixtures.side_effect = FootballProviderError('Sportmonks is unavailable', 502)
+        self.football_data.matches.return_value = []
+        self.assertEqual(self.service.matches('live'), [])
 
     def test_a_malformed_competition_id_is_a_400(self):
         for call in (lambda: self.service.standings('sportmonks:501'),
