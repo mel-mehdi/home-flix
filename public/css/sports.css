@@ -1200,6 +1200,11 @@ a.sports-pill:hover {
 
 /* ---------- Match page (sports.js createScoreboard and the panels under it) ---------- */
 
+/* A running clock (83:24): every digit the same width, so it does not jiggle as it ticks */
+[data-clock-match] {
+    font-variant-numeric: tabular-nums;
+}
+
 /* .sports-section-heading is a flex row, which would otherwise override [hidden] */
 .sports-section-heading[hidden] {
     display: none;

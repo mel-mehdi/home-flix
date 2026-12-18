@@ -356,12 +356,35 @@ def _sm_score(fixture: Dict[str, Any]) -> Optional[Dict[str, Optional[int]]]:
     return score if score['home'] is not None or score['away'] is not None else None
 
 
+def _sm_ticking_period(fixture: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    return next((period for period in fixture.get('periods') or []
+                 if isinstance(period, dict) and period.get('ticking')), None)
+
+
 def _sm_minute(fixture: Dict[str, Any]) -> Optional[int]:
     """Minute of play from the period that is ticking now; None when the clock is not running."""
-    for period in fixture.get('periods') or []:
-        if isinstance(period, dict) and period.get('ticking') and isinstance(period.get('minutes'), int):
-            return period['minutes']
-    return None
+    period = _sm_ticking_period(fixture)
+    return period['minutes'] if period and isinstance(period.get('minutes'), int) else None
+
+
+def _sm_clock(fixture: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """What the page needs to run the match clock in minutes and seconds, or None when it is stopped.
+
+    periodStartedAt + countsFrom (the period's start, and the minute it starts at: 0, 45, 90, 105)
+    give the exact clock at any moment, however old the cached answer is. elapsedSeconds is the
+    clock when Sportmonks answered, for a period sent without its start time."""
+    period = _sm_ticking_period(fixture)
+    if not period:
+        return None
+    counts_from = period.get('counts_from') if isinstance(period.get('counts_from'), int) else None
+    started = period.get('started')
+    clock: Dict[str, Any] = {'periodStartedAt': None, 'countsFrom': counts_from, 'elapsedSeconds': None}
+    if isinstance(started, (int, float)) and started > 0 and counts_from is not None:
+        clock['periodStartedAt'] = datetime.fromtimestamp(started, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    if isinstance(period.get('minutes'), int):
+        seconds = period.get('seconds') if isinstance(period.get('seconds'), int) else 0
+        clock['elapsedSeconds'] = period['minutes'] * 60 + seconds
+    return clock if clock['periodStartedAt'] or clock['elapsedSeconds'] is not None else None
 
 
 def normalize_sportmonks_match(fixture: Dict[str, Any]) -> Dict[str, Any]:
@@ -389,6 +412,7 @@ def normalize_sportmonks_match(fixture: Dict[str, Any]) -> Dict[str, Any]:
         'status': status,
         'statusDetail': state.get('name') or state.get('short_name') or 'UNKNOWN',
         'minute': _sm_minute(fixture) if status == 'LIVE' else None,
+        'clock': _sm_clock(fixture) if status == 'LIVE' else None,
         'score': _sm_score(fixture) if status in ('LIVE', 'FINISHED') else None,
         'source': 'sportmonks',
         'lastUpdated': None,

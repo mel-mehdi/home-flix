@@ -75,6 +75,25 @@ class NormalizingTests(unittest.TestCase):
         self.assertEqual(match['competition'], {'id': 501, 'name': 'Premiership', 'code': 'SCO P',
                                                 'emblem': 'https://cdn.sportmonks.com/l.png'})
 
+    def test_a_live_match_sends_when_its_half_started_for_the_seconds_clock(self):
+        second_half = {'ticking': True, 'minutes': 83, 'seconds': 24, 'counts_from': 45, 'started': 1797166800}
+        match = normalize_sportmonks_match(fixture(
+            state_id=22, home_goals=2, away_goals=0,
+            periods=[{'ticking': False, 'minutes': 45, 'counts_from': 0, 'started': 1797163200}, second_half]))
+        self.assertEqual(match['clock'], {
+            'periodStartedAt': datetime.fromtimestamp(1797166800, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+            'countsFrom': 45, 'elapsedSeconds': 83 * 60 + 24})
+
+    def test_the_clock_falls_back_to_the_seconds_played_or_is_absent_when_stopped(self):
+        no_start = normalize_sportmonks_match(fixture(state_id=22, periods=[{'ticking': True, 'minutes': 12}]))
+        self.assertEqual(no_start['clock'], {'periodStartedAt': None, 'countsFrom': None, 'elapsedSeconds': 720})
+        half_time = normalize_sportmonks_match(fixture(
+            state_id=3, periods=[{'ticking': False, 'minutes': 45, 'counts_from': 0, 'started': 1797163200}]))
+        self.assertIsNone(half_time['clock'])
+        finished = normalize_sportmonks_match(fixture(
+            state_id=5, periods=[{'ticking': True, 'minutes': 90, 'counts_from': 45, 'started': 1797166800}]))
+        self.assertIsNone(finished['clock'])
+
     def test_kickoff_comes_from_the_unix_timestamp_in_utc(self):
         match = normalize_sportmonks_match(fixture(timestamp=1797163200))
         self.assertEqual(match['kickoff'], datetime.fromtimestamp(1797163200, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))

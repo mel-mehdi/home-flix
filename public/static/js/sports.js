@@ -24,6 +24,11 @@
             error.status = response.status;
             throw error;
         }
+        // When this answer arrived: a clock sent as "seconds played when Sportmonks answered" runs from here
+        const receivedAt = Date.now();
+        [payload, ...(Array.isArray(payload.matches) ? payload.matches : [])].forEach(match => {
+            if (match && match.clock && typeof match.clock === 'object') match.clock.receivedAt = receivedAt;
+        });
         return payload;
     }
 
@@ -74,13 +79,98 @@
             ? `${match.score.home}${separator}${match.score.away}` : null;
     }
 
+    // ---------- Match clock in minutes and seconds ----------
+    // Sportmonks sends when the half being played started (periodStartedAt) and the minute it starts at
+    // (countsFrom: 0, 45, 90, 105), so the page counts the seconds itself. Without a start time it
+    // sends the seconds played when it answered (elapsedSeconds), counted on from the answer's arrival.
+    const CLOCK_LIMIT_SECONDS = 135 * 60;  // past extra time and its added minutes: data that is out of date
+
+    function clockStart(match) {
+        const clock = match && match.status === 'LIVE' && match.clock;
+        if (!clock || typeof clock !== 'object') return null;
+        let start = null;
+        const periodStart = clock.periodStartedAt ? Date.parse(clock.periodStartedAt) : NaN;
+        if (!Number.isNaN(periodStart) && Number.isInteger(clock.countsFrom)) {
+            start = periodStart - clock.countsFrom * 60000;
+        } else if (Number.isInteger(clock.elapsedSeconds) && clock.receivedAt) {
+            start = clock.receivedAt - clock.elapsedSeconds * 1000;
+        }
+        if (start === null) return null;
+        const elapsed = (Date.now() - start) / 1000;
+        return elapsed >= 0 && elapsed < CLOCK_LIMIT_SECONDS ? start : null;
+    }
+
+    function formatClock(start) {
+        const seconds = Math.max(0, Math.floor((Date.now() - start) / 1000));
+        return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+    }
+
     // Minute of play when the provider sends it; otherwise what the status says, never a guess
     function liveLabel(match) {
+        const start = clockStart(match);
+        if (start !== null) return formatClock(start);
         if (Number.isInteger(match.minute)) return `${match.minute}'`;
-        const detail = String(match.statusDetail || '').toUpperCase();
+        const detail = String(match.statusDetail || '').toUpperCase().replace(/[\s_-]/g, '');
         if (detail === 'PAUSED' || detail === 'HT' || detail === 'HALFTIME') return 'Half time';
         return 'Live';
     }
+
+    // The live time as a node the ticker below keeps running, one second at a time
+    function createLiveTime(match, className) {
+        const node = document.createElement('span');
+        if (className) node.className = className;
+        node.dataset.clockMatch = match.id || '';
+        setLiveTime(node, match);
+        return node;
+    }
+
+    function setLiveTime(node, match) {
+        const start = clockStart(match);
+        if (start !== null) node.dataset.clockStart = String(start);
+        else delete node.dataset.clockStart;
+        node.textContent = liveLabel(match);
+    }
+
+    // Live data is fetched again every minute (the server caches it as long), never while the tab is hidden
+    const LIVE_REFRESH_MS = 60000;
+
+    function whenVisibleIn(delay, task) {
+        window.setTimeout(() => {
+            if (!document.hidden) {
+                task();
+                return;
+            }
+            document.addEventListener('visibilitychange', function shown() {
+                if (document.hidden) return;
+                document.removeEventListener('visibilitychange', shown);
+                task();
+            });
+        }, delay);
+    }
+
+    // Live times outside the live list (the hero carousel) follow the latest answer; a match that has
+    // left the live list has ended
+    function syncLiveTimes(items) {
+        const byId = new Map((items || []).map(match => [match.id, match]));
+        document.querySelectorAll('[data-clock-match]').forEach(node => {
+            if (node.closest('#liveMatches')) return;
+            const match = byId.get(node.dataset.clockMatch);
+            if (match) {
+                setLiveTime(node, match);
+            } else if (!node.closest('#matchDetail')) {
+                delete node.dataset.clockStart;
+                node.textContent = 'Full time';
+            }
+        });
+    }
+
+    window.setInterval(() => {
+        document.querySelectorAll('[data-clock-start]').forEach(node => {
+            const start = Number(node.dataset.clockStart);
+            if ((Date.now() - start) / 1000 >= CLOCK_LIMIT_SECONDS) delete node.dataset.clockStart;
+            else node.textContent = formatClock(start);
+        });
+    }, 1000);
 
     function detailsUrl(match) {
         return match.id ? `/sports/match/${encodeURIComponent(match.id)}` : null;
@@ -161,7 +251,7 @@
         const minute = document.createElement('span');
         minute.className = 'sports-live-minute';
         minute.innerHTML = CLOCK_SVG;
-        minute.append(liveLabel(match));
+        minute.append(createLiveTime(match));
         score.append(scoreValue, minute);
         teams.append(
             createTeamBlock(match.homeTeam, 'Home', 'sports-live-crest', 'sports-live-team'),
@@ -344,7 +434,8 @@
         scoreValue.textContent = scoreText(match, ' - ') || 'vs';
         const when = document.createElement('span');
         when.className = isLive ? 'sports-hero-when is-live' : 'sports-hero-when';
-        when.textContent = isLive ? `LIVE · ${liveLabel(match)}` : formatKickoff(match.kickoff);
+        if (isLive) when.append('LIVE · ', createLiveTime(match));
+        else when.textContent = formatKickoff(match.kickoff);
         center.append(scoreValue, when);
 
         const teams = document.createElement('div');
@@ -1174,7 +1265,8 @@
         const board = element('article', `sports-md-board is-${state.tone}`);
 
         const top = element('div', 'sports-md-top');
-        const pill = element('span', `sports-md-state is-${state.tone}`, state.label);
+        const pill = element('span', `sports-md-state is-${state.tone}`, state.tone === 'live' ? null : state.label);
+        if (state.tone === 'live') pill.append(createLiveTime(match));
         top.append(createCompetition(match, 'sports-md-competition', 'sports-md-emblem'), pill);
 
         const center = element('div', 'sports-md-center');
@@ -1379,15 +1471,18 @@
         return panel;
     }
 
-    async function renderMatchDetail(id) {
+    // A live match is fetched again every minute (quietly: no loading line, and a failed refresh keeps
+    // what is shown) so the score, events and clock follow the match, and stop at half time
+    async function renderMatchDetail(id, quiet) {
         const sectionNode = document.getElementById('matchDetailSection');
         const detail = document.getElementById('matchDetail');
         const title = document.getElementById('matchDetailTitle');
         const heading = sectionNode.querySelector('.sports-section-heading');
         sectionNode.hidden = false;
-        detail.replaceChildren(element('p', 'sports-md-loading', 'Loading match information…'));
+        if (!quiet) detail.replaceChildren(element('p', 'sports-md-loading', 'Loading match information…'));
         try {
             const match = await getJson(`/api/sports/matches/${encodeURIComponent(id)}`);
+            if (match.status === 'LIVE') whenVisibleIn(LIVE_REFRESH_MS, () => renderMatchDetail(id, true));
             heading.hidden = true;  // the scoreboard names both teams
             document.title = `${teamName(match.homeTeam, 'Home')} vs ${teamName(match.awayTeam, 'Away')} - HOME FLIX`;
             const back = element('a', 'sports-md-back', 'All fixtures');
@@ -1398,6 +1493,10 @@
             const extras = [createStatsPanel(match), createLineupsPanel(match)].filter(Boolean);
             detail.replaceChildren(back, createScoreboard(match), grid, ...extras);
         } catch (error) {
+            if (quiet) {
+                whenVisibleIn(LIVE_REFRESH_MS, () => renderMatchDetail(id, true));
+                return;
+            }
             heading.hidden = false;
             title.textContent = 'Match';
             const message = element('p', 'sports-empty', error.message);
@@ -1489,7 +1588,21 @@
         } else {
             setStatus('Football data updated. Live scores do not mean a live video stream is available.', false);
         }
+        if (section !== 'competitions' && section !== 'match') whenVisibleIn(LIVE_REFRESH_MS, refreshLive);
         if (initialMatchId) await renderMatchDetail(initialMatchId);
+    }
+
+    // Scores, minutes and the list of live matches move on: fetch them again every minute.
+    // A failed refresh keeps what is shown and tries again a minute later
+    async function refreshLive() {
+        try {
+            const data = await getJson('/api/sports/live');
+            renderLive(data.matches || []);
+            syncLiveTimes(data.matches || []);
+        } catch (_error) {
+            // keep the last answer on screen
+        }
+        whenVisibleIn(LIVE_REFRESH_MS, refreshLive);
     }
 
     const closePlayerButton = document.getElementById('closeScorebatPlayer');
