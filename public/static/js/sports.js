@@ -1126,58 +1126,260 @@
         }
     }
 
+    // ---------- Match page: scoreboard, events timeline, where to watch, stats and line-ups ----------
+    function element(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text != null) node.textContent = text;
+        return node;
+    }
+
+    const GOAL_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 3.3 2.9 2.1-1.1 3.4h-3.6L9.1 7.4 12 5.3Zm-6.7 4.4 1.2-.9 2.9 2.1-1.1 3.4-1.5.5-1.7-1.1.2-4Zm2.2 9.4-.5-1.5 1.1-1.4h3.6l1.1 3.4-.7 1.3a8 8 0 0 1-4.6-1.8Zm9 0a8 8 0 0 1-4.6 1.8l-.7-1.3 1.1-3.4h3.6l1.1 1.4-.5 1.5Zm1.2-5.4-1.7 1.1-1.5-.5-1.1-3.4 2.9-2.1 1.2.9.2 4Z"/></svg>';
+    const SUB_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4 3 8l4 4V9h10V7H7V4Zm10 8v3H7v2h10v3l4-4-4-4Z"/></svg>';
+
+    // What the provider calls a match's state, in words a viewer reads
+    function matchState(match) {
+        if (match.status === 'LIVE') return { label: liveLabel(match), tone: 'live' };
+        if (match.status === 'FINISHED') return { label: 'Full time', tone: 'done' };
+        if (match.status === 'UPCOMING') return { label: 'Upcoming', tone: 'soon' };
+        const detail = escapeText(match.statusDetail).replace(/_/g, ' ').toLowerCase();
+        return { label: detail ? detail.charAt(0).toUpperCase() + detail.slice(1) : 'Status unknown', tone: 'other' };
+    }
+
+    function createScoreboard(match) {
+        const state = matchState(match);
+        const board = element('article', `sports-md-board is-${state.tone}`);
+
+        const top = element('div', 'sports-md-top');
+        const pill = element('span', `sports-md-state is-${state.tone}`, state.label);
+        top.append(createCompetition(match, 'sports-md-competition', 'sports-md-emblem'), pill);
+
+        const center = element('div', 'sports-md-center');
+        const score = scoreText(match, ' – ');
+        if (score && (match.status === 'LIVE' || match.status === 'FINISHED')) {
+            center.append(element('strong', 'sports-md-score', score));
+        } else if (match.status === 'UPCOMING' && match.kickoff && !Number.isNaN(new Date(match.kickoff).getTime())) {
+            const when = new Date(match.kickoff);
+            center.append(
+                element('strong', 'sports-md-time',
+                    new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(when)),
+                element('span', 'sports-md-day',
+                    new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(when)),
+            );
+        } else {
+            center.append(element('strong', 'sports-md-vs', 'vs'));
+        }
+
+        const teams = element('div', 'sports-md-teams');
+        // Full names here: the board has room, and short names can be codes
+        const fullName = team => team && team.name ? { ...team, shortName: team.name } : team;
+        teams.append(
+            createTeamBlock(fullName(match.homeTeam), 'Home', 'sports-md-crest', 'sports-md-team'),
+            center,
+            createTeamBlock(fullName(match.awayTeam), 'Away', 'sports-md-crest', 'sports-md-team'),
+        );
+
+        const kickoff = element('p', 'sports-md-kickoff');
+        kickoff.innerHTML = CLOCK_SVG;
+        kickoff.append(formatKickoff(match.kickoff));
+
+        board.append(top, teams, kickoff);
+        return board;
+    }
+
+    function createPanel(title, className) {
+        const panel = element('section', `sports-md-panel${className ? ` ${className}` : ''}`);
+        panel.append(element('h3', 'sports-md-panel-title', title));
+        return panel;
+    }
+
+    // Which side an event belongs to: by team id, else by name; home when the provider says neither
+    function eventSide(event, match) {
+        const home = match.homeTeam || {};
+        const away = match.awayTeam || {};
+        if (event.teamId != null && away.id != null && String(event.teamId) === String(away.id)) return 'away';
+        if (event.teamId != null && home.id != null && String(event.teamId) === String(home.id)) return 'home';
+        const name = escapeText(event.teamName).toLowerCase();
+        if (name && name === escapeText(away.name).toLowerCase()) return 'away';
+        return 'home';
+    }
+
+    // Card colour from any provider's wording: YELLOW_RED (football-data.org), "Yellow/Red card" (Sportmonks)...
+    const CARD_LABELS = { yellow: 'Yellow card', red: 'Red card', 'second-yellow': 'Second yellow' };
+    function cardKind(detail) {
+        const words = escapeText(detail).toLowerCase().replace(/[_\s-]+/g, '/');
+        if (words.includes('yellow/red') || words.includes('second')) return 'second-yellow';
+        return words.includes('red') ? 'red' : 'yellow';
+    }
+
+    function eventIcon(event) {
+        const icon = element('span', 'sports-md-icon');
+        if (event.type === 'goal') {
+            icon.classList.add('is-goal');
+            icon.innerHTML = GOAL_SVG;
+        } else if (event.type === 'card') {
+            icon.classList.add(`is-${cardKind(event.detail)}`);
+        } else if (event.type === 'substitution') {
+            icon.classList.add('is-sub');
+            icon.innerHTML = SUB_SVG;
+        } else if (event.type === 'var') {
+            icon.classList.add('is-var');
+            icon.textContent = 'VAR';
+        } else {
+            icon.classList.add('is-other');
+        }
+        return icon;
+    }
+
+    function eventLabel(event) {
+        const detail = escapeText(event.detail);
+        const lower = detail.toLowerCase();
+        if (event.type === 'goal') {
+            if (lower.includes('own')) return 'Own goal';
+            if (lower.includes('penalty')) return 'Penalty';
+            return 'Goal';
+        }
+        if (event.type === 'card') return CARD_LABELS[cardKind(detail)];
+        if (event.type === 'substitution') return 'Substitution';
+        if (event.type === 'var') return detail || 'VAR check';
+        return detail || 'Event';
+    }
+
+    function createEventsPanel(match) {
+        const panel = createPanel('Match events', 'sports-md-events');
+        const events = Array.isArray(match.events) ? match.events : [];
+        if (!events.length) {
+            panel.append(element('p', 'sports-md-empty', match.status === 'UPCOMING'
+                ? 'Goals, cards and substitutions appear here once the match starts.'
+                : 'The data provider has not sent goals, cards or substitutions for this match.'));
+            return panel;
+        }
+        const list = element('ol', 'sports-md-timeline');
+        events.forEach(event => {
+            const row = element('li', `sports-md-event is-${eventSide(event, match)}`);
+            const minute = Number.isInteger(event.minute)
+                ? `${event.minute}'${Number.isInteger(event.extraMinute) && event.extraMinute > 0 ? `+${event.extraMinute}` : ''}`
+                : '–';
+            const body = element('div', 'sports-md-event-body');
+            const text = element('div', 'sports-md-event-text');
+            const player = escapeText(event.playerName);
+            text.append(element('strong', null, player || eventLabel(event)));
+            if (player) text.append(element('span', null, eventLabel(event)));
+            body.append(eventIcon(event), text);
+            row.append(element('span', 'sports-md-minute', minute), body);
+            list.append(row);
+        });
+        panel.append(list);
+        return panel;
+    }
+
+    function createWatchPanel(match) {
+        const panel = createPanel('Where to watch', 'sports-md-watch');
+        const playback = match.playback || {};
+        panel.append(element('p', 'sports-md-note', playback.available
+            ? 'A verified way to watch this match is available.'
+            : escapeText(playback.message) || 'No free authorized stream is currently available for this match.'));
+        const links = element('div', 'sports-md-links');
+        (playback.officialViewingLinks || []).forEach(provider => {
+            const url = trustedOfficialUrl(provider.url);
+            if (!url) return;
+            const link = element('a', 'sports-md-link', escapeText(provider.name) || 'Official platform');
+            link.href = url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            links.append(link);
+        });
+        if (links.children.length) panel.append(links);
+        panel.append(element('p', 'sports-md-fineprint',
+            'Broadcast rights vary by country. HomeFlix does not embed these platforms; check each official schedule.'));
+        return panel;
+    }
+
+    // API-Football statistics: [{team, statistics: [{type, value}]}], one entry per team
+    function createStatsPanel(match) {
+        const sides = Array.isArray(match.statistics) ? match.statistics : [];
+        if (sides.length < 2) return null;
+        const [home, away] = sides;
+        const value = (side, type) => ((side.statistics || []).find(item => item.type === type) || {}).value;
+        const number = raw => {
+            const parsed = parseFloat(String(raw == null ? '' : raw).replace('%', ''));
+            return Number.isFinite(parsed) ? parsed : 0;
+        };
+        const panel = createPanel('Statistics', 'sports-md-stats');
+        const list = element('ul', 'sports-md-stat-list');
+        (home.statistics || []).forEach(item => {
+            const homeRaw = item.value;
+            const awayRaw = value(away, item.type);
+            if (homeRaw == null && awayRaw == null) return;
+            const total = number(homeRaw) + number(awayRaw);
+            const share = total ? Math.round((number(homeRaw) / total) * 100) : 50;
+            const row = element('li', 'sports-md-stat');
+            const labels = element('div', 'sports-md-stat-labels');
+            labels.append(element('strong', null, homeRaw == null ? '0' : String(homeRaw)),
+                element('span', null, escapeText(item.type)),
+                element('strong', null, awayRaw == null ? '0' : String(awayRaw)));
+            const bar = element('div', 'sports-md-stat-bar');
+            const fill = element('span');
+            fill.style.width = `${share}%`;
+            bar.append(fill);
+            row.append(labels, bar);
+            list.append(row);
+        });
+        if (!list.children.length) return null;
+        panel.append(list);
+        return panel;
+    }
+
+    // API-Football line-ups: [{team, formation, startXI: [{player: {number, name, pos}}]}]
+    function createLineupsPanel(match) {
+        const sides = Array.isArray(match.lineups) ? match.lineups : [];
+        if (!sides.length) return null;
+        const panel = createPanel('Line-ups', 'sports-md-lineups');
+        const columns = element('div', 'sports-md-lineup-columns');
+        sides.slice(0, 2).forEach(side => {
+            const column = element('div', 'sports-md-lineup');
+            const head = element('p', 'sports-md-lineup-head');
+            head.append(element('strong', null, escapeText(side.team && side.team.name) || 'Team'));
+            if (side.formation) head.append(element('span', null, escapeText(side.formation)));
+            const list = element('ol', 'sports-md-lineup-list');
+            (side.startXI || []).forEach(entry => {
+                const player = (entry && entry.player) || {};
+                const item = element('li');
+                item.append(element('span', 'sports-md-shirt', player.number != null ? String(player.number) : ''),
+                    element('span', null, escapeText(player.name) || 'Unknown player'));
+                list.append(item);
+            });
+            column.append(head, list);
+            columns.append(column);
+        });
+        panel.append(columns);
+        return panel;
+    }
+
     async function renderMatchDetail(id) {
         const sectionNode = document.getElementById('matchDetailSection');
         const detail = document.getElementById('matchDetail');
         const title = document.getElementById('matchDetailTitle');
+        const heading = sectionNode.querySelector('.sports-section-heading');
         sectionNode.hidden = false;
-        detail.textContent = 'Loading match information…';
+        detail.replaceChildren(element('p', 'sports-md-loading', 'Loading match information…'));
         try {
             const match = await getJson(`/api/sports/matches/${encodeURIComponent(id)}`);
-            title.textContent = `${match.homeTeam.name} vs ${match.awayTeam.name}`;
-            const summary = document.createElement('p');
-            const score = match.score && Number.isInteger(match.score.home) &&
-                Number.isInteger(match.score.away) ? `${match.score.home} – ${match.score.away}` : 'Score unavailable';
-            summary.textContent = `${match.competition.name} · ${formatDate(match.kickoff)} · ${match.status} · ${score}`;
-            const unavailable = document.createElement('p');
-            unavailable.className = 'sports-match-note';
-            unavailable.textContent = match.playback.message;
-            const links = document.createElement('div');
-            links.className = 'sports-detail-links';
-            (match.playback.officialViewingLinks || []).forEach(provider => {
-                const url = trustedOfficialUrl(provider.url);
-                if (!url) return;
-                const link = document.createElement('a');
-                link.className = 'sports-provider-link';
-                link.href = url;
-                link.target = '_blank';
-                link.rel = 'noopener noreferrer';
-                link.textContent = `${provider.name} official destination`;
-                links.append(link);
-            });
-            const content = [summary, unavailable, links];
-            if (match.events || match.lineups || match.statistics) {
-                const extra = document.createElement('details');
-                const label = document.createElement('summary');
-                label.textContent = 'Events, lineups and statistics';
-                const data = document.createElement('pre');
-                data.textContent = JSON.stringify({
-                    events: match.events || [],
-                    lineups: match.lineups || [],
-                    statistics: match.statistics || [],
-                }, null, 2);
-                extra.append(label, data);
-                content.push(extra);
-            }
-            detail.replaceChildren(...content);
+            heading.hidden = true;  // the scoreboard names both teams
+            document.title = `${teamName(match.homeTeam, 'Home')} vs ${teamName(match.awayTeam, 'Away')} - HOME FLIX`;
+            const back = element('a', 'sports-md-back', 'All fixtures');
+            back.href = match.status === 'FINISHED' ? '/sports#recentSection' : '/sports#upcomingSection';
+
+            const grid = element('div', 'sports-md-grid');
+            grid.append(createEventsPanel(match), createWatchPanel(match));
+            const extras = [createStatsPanel(match), createLineupsPanel(match)].filter(Boolean);
+            detail.replaceChildren(back, createScoreboard(match), grid, ...extras);
         } catch (error) {
+            heading.hidden = false;
             title.textContent = 'Match';
-            const message = document.createElement('p');
-            message.textContent = error.message;
-            const back = document.createElement('a');
-            back.className = 'sports-pill';
+            const message = element('p', 'sports-empty', error.message);
+            const back = element('a', 'sports-md-back', 'Back to fixtures');
             back.href = '/sports#upcomingSection';
-            back.textContent = 'Back to fixtures';
             detail.replaceChildren(message, back);
         }
     }
@@ -1186,7 +1388,7 @@
         const sections = {
             live: ['liveSection', 'providersSection'],
             competitions: ['competitionsSection', 'providersSection'],
-            match: ['matchDetailSection', 'providersSection'],
+            match: ['matchDetailSection'],  // its "Where to watch" panel lists the official destinations
         };
         if (!sections[section]) return;
         document.querySelectorAll('.sports-section').forEach(node => {
