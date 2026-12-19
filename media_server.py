@@ -18,7 +18,8 @@ from database import init_db, tmdb_poster_url, tmdb_backdrop_url
 from db_service import DatabaseService
 from config import api_config, cache_config, server_config, pagination_config, get_embed_sources
 from utils import cache_manager, make_api_request, measure_time
-from anime_catalog import AnimeCatalog, TV_GENRES, MOVIE_GENRES, SORTS
+from anime_catalog import AnimeCatalog
+import anime_browse
 from emnex_api import EmnexAnimeClient, EmnexAnimeError
 from anime_metadata import AnimeMetadataClient, AnimeMetadataError
 import source_health
@@ -962,7 +963,8 @@ def anime():
     """Anime page: latest episodes, this season, top rated and movies (Japanese animation on TMDB)"""
     try:
         sections = anime_catalog.home()
-        return render_template('anime.html', tv_genres=TV_GENRES, movie_genres=MOVIE_GENRES, **sections)
+        return render_template('anime.html', browse_formats=anime_browse.formats(),
+                               browse_filters=anime_browse.filter_groups(), **sections)
     except Exception as e:
         logger.error(f"Error in anime: {e}")
         return f"Error loading the anime page: {e}", 500
@@ -1140,15 +1142,20 @@ def api_admin_football_sync_log():
 
 @app.route('/api/anime/browse')
 def api_anime_browse():
-    """One page of the Anime page's Browse grid: ?kind=tv|movie&sort=popular|top|new&genre=<TMDB id>&page=N"""
-    kind = request.args.get('kind', 'tv')
+    """One page of the Anime page's Browse grid, from AniList:
+    ?format=tv|movie|ova|ona|special&sort=popular|top|new&demographic=&genre=&theme=&page=N (keys in anime_browse.py)"""
+    fmt = request.args.get('format', '')
     sort = request.args.get('sort', 'popular')
-    genre = request.args.get('genre', '')
+    filters = {group: request.args.get(group, '') for group, _, _ in anime_browse.FILTER_GROUPS}
     page = request.args.get('page', 1, type=int)
-    allowed_genres = {g for g, _ in (TV_GENRES if kind == 'tv' else MOVIE_GENRES)}
-    if kind not in ('tv', 'movie') or sort not in SORTS or page < 1 or (genre and genre not in allowed_genres):
-        return {'error': 'kind must be tv or movie, sort one of popular/top/new, page at least 1'}, 400
-    return anime_catalog.browse(kind, sort, genre, page)
+    problem = anime_browse.check(fmt, sort, filters) or (None if page >= 1 else 'page must be at least 1')
+    if problem:
+        return {'error': problem}, 400
+    try:
+        return anime_browse.browse(fmt, sort, filters, page)
+    except anime_browse.BrowseError as exc:
+        logger.warning("Anime browse failed: %s", exc)
+        return {'error': 'AniList is unavailable right now'}, 502
 
 
 @app.route('/api/anime/catalog/search')

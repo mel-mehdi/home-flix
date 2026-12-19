@@ -10,23 +10,6 @@ from typing import Any, Callable, Dict, List, Optional
 # TMDB genre 16 = Animation; original language Japanese keeps western cartoons out
 _ANIME_FILTER = {'with_genres': '16', 'with_original_language': 'ja', 'include_adult': 'false'}
 
-# Genre chips for the Browse section: every TMDB genre but Animation (16), which every anime has.
-# TMDB uses different genre IDs for TV and movies. The most watched come first.
-TV_GENRES = [
-    ('10759', 'Action & Adventure'), ('35', 'Comedy'), ('18', 'Drama'),
-    ('10765', 'Fantasy & Sci-Fi'), ('9648', 'Mystery'), ('10751', 'Family'), ('80', 'Crime'),
-    ('10762', 'Kids'), ('10768', 'War & Politics'), ('99', 'Documentary'), ('37', 'Western'),
-    ('10766', 'Soap'), ('10764', 'Reality'), ('10767', 'Talk'), ('10763', 'News'),
-]
-MOVIE_GENRES = [
-    ('28', 'Action'), ('12', 'Adventure'), ('35', 'Comedy'), ('18', 'Drama'),
-    ('14', 'Fantasy'), ('10749', 'Romance'), ('878', 'Science Fiction'), ('9648', 'Mystery'),
-    ('10751', 'Family'), ('27', 'Horror'), ('53', 'Thriller'), ('80', 'Crime'),
-    ('10402', 'Music'), ('36', 'History'), ('10752', 'War'), ('99', 'Documentary'),
-    ('37', 'Western'), ('10770', 'TV Movie'),
-]
-SORTS = ('popular', 'top', 'new')
-
 _SEASONS = ((1, 'Winter'), (4, 'Spring'), (7, 'Summer'), (10, 'Fall'))
 
 
@@ -129,22 +112,3 @@ class AnimeCatalog:
             'latest_movies': latest_movies,
             'popular_movies': popular_movies,
         }
-
-    def browse(self, kind: str, sort: str, genre: str, page: int,
-               today: Optional[date] = None) -> Dict[str, Any]:
-        """One page of the Browse grid. kind: 'tv' or 'movie'; sort: one of SORTS."""
-        iso_today = (today or date.today()).isoformat()
-        date_field = 'first_air_date' if kind == 'tv' else 'primary_release_date'
-        params: Dict[str, str] = {}
-        if sort == 'top':
-            params.update({'sort_by': 'vote_average.desc', 'vote_count.gte': '200'})
-        elif sort == 'new':
-            params.update({'sort_by': f'{date_field}.desc', f'{date_field}.lte': iso_today, 'vote_count.gte': '5'})
-        else:
-            params['sort_by'] = 'popularity.desc'
-        if genre:
-            # Keep Animation (16) and add the chosen genre: a comma means "and" in TMDB's discover
-            params['with_genres'] = f'16,{genre}'
-        data = self._discover(kind, page, **params)
-        return {'items': self._cards(data, kind),
-                'has_more': page < min(int(data.get('total_pages') or 0), 500)}

@@ -54,8 +54,8 @@
         return div.innerHTML;
     }
 
-    function cardHtml(card) {
-        const openUrl = `/anime/open/${card.kind}/${card.tmdb_id}`;
+    // A Browse card: an AniList title, opened through /anime/details/<AniList id>
+    function browseCardHtml(card) {
         const poster = card.poster
             ? `<img src="${escapeHtml(card.poster)}" alt="" loading="lazy">`
             : `<span class="anime-poster-placeholder">${escapeHtml((card.title || '?').charAt(0))}</span>`;
@@ -63,18 +63,16 @@
             card.rating ? `<span class="anime-score">★ ${Number(card.rating).toFixed(1)}</span>` : '',
             card.year ? `<span>${escapeHtml(card.year)}</span>` : '',
         ].join('');
-        const actions = document.getElementById('animeActionsTemplate');
+        const badge = card.badge ? `<span class="anime-badges"><span class="anime-badge">${escapeHtml(card.badge)}</span></span>` : '';
         return `
             <article class="anime-card">
-                <div class="anime-poster-box" data-kind="${card.kind}" data-tmdb-id="${card.tmdb_id}"
-                     data-title="${escapeHtml(card.title)}" data-play-url="${openUrl}?play=1" data-open-url="${openUrl}">
-                    <a href="${openUrl}" class="anime-poster" aria-label="${escapeHtml(card.title)}">
+                <div class="anime-poster-box">
+                    <a href="${escapeHtml(card.url)}" class="anime-poster" aria-label="${escapeHtml(card.title)}">
                         ${poster}
-                        <span class="anime-badges"><span class="anime-badge">${card.kind === 'tv' ? 'TV' : 'Movie'}</span></span>
+                        ${badge}
                     </a>
-                    ${actions ? actions.innerHTML : ''}
                 </div>
-                <a href="${openUrl}" class="anime-card-title">${escapeHtml(card.title)}</a>
+                <a href="${escapeHtml(card.url)}" class="anime-card-title">${escapeHtml(card.title)}</a>
                 <div class="anime-card-meta">${meta}</div>
             </article>`;
     }
@@ -82,20 +80,15 @@
     function initBrowse() {
         const grid = document.getElementById('animeGrid');
         if (!grid) return;
-        const genresBox = document.getElementById('animeGenres');
+        const filtersBox = document.getElementById('animeFilters');
         const sortSelect = document.getElementById('animeSort');
         const sentinel = document.getElementById('animeScrollSentinel');
         const status = document.getElementById('animeBrowseStatus');
-        const kindTabs = document.querySelectorAll('.anime-kind-tabs .genre-tab');
-        const genres = { tv: JSON.parse(genresBox.dataset.tv), movie: JSON.parse(genresBox.dataset.movie) };
-        const state = { kind: 'tv', sort: 'popular', genre: '', page: 1, loading: false, hasMore: false, request: 0 };
-
-        function renderGenres() {
-            const chips = [['', 'All']].concat(genres[state.kind]);
-            genresBox.innerHTML = chips.map(([id, label]) =>
-                `<button class="anime-chip${id === state.genre ? ' active' : ''}" data-genre="${id}">${escapeHtml(label)}</button>`
-            ).join('');
-        }
+        const formatTabs = document.querySelectorAll('.anime-kind-tabs .genre-tab');
+        // One choice per filter row (demographic, genre, theme); '' = All
+        const filters = {};
+        filtersBox.querySelectorAll('[data-group]').forEach(row => { filters[row.dataset.group] = ''; });
+        const state = { format: '', sort: 'popular', page: 1, loading: false, hasMore: false, request: 0 };
 
         async function load(reset) {
             if (reset) { state.page = 1; grid.innerHTML = ''; }
@@ -105,14 +98,13 @@
             state.hasMore = false;
             status.textContent = 'Loading…';
             try {
-                const params = new URLSearchParams({ kind: state.kind, sort: state.sort, genre: state.genre, page: state.page });
+                const params = new URLSearchParams({ format: state.format, sort: state.sort, page: state.page, ...filters });
                 const response = await fetch(`/api/anime/browse?${params}`);
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 const data = await response.json();
                 if (requestId !== state.request) return;
-                grid.insertAdjacentHTML('beforeend', data.items.map(cardHtml).join(''));
-                markListButtons(grid);
-                status.textContent = grid.children.length ? '' : 'No anime found for this filter.';
+                grid.insertAdjacentHTML('beforeend', data.items.map(browseCardHtml).join(''));
+                status.textContent = grid.children.length ? '' : 'No anime found for these filters.';
                 state.hasMore = Boolean(data.has_more);
             } catch (err) {
                 if (requestId !== state.request) return;
@@ -143,24 +135,22 @@
             if (entries[entries.length - 1].isIntersecting) loadNext();
         }, { rootMargin: `0px 0px ${MARGIN}px 0px` }).observe(sentinel);
 
-        kindTabs.forEach(tab => tab.addEventListener('click', () => {
-            if (tab.dataset.kind === state.kind) return;
-            state.kind = tab.dataset.kind;
-            state.genre = '';  // genre IDs differ between series and movies
-            kindTabs.forEach(t => t.classList.toggle('active', t === tab));
-            renderGenres();
+        formatTabs.forEach(tab => tab.addEventListener('click', () => {
+            if (tab.dataset.format === state.format) return;
+            state.format = tab.dataset.format;
+            formatTabs.forEach(t => t.classList.toggle('active', t === tab));
             load(true);
         }));
-        genresBox.addEventListener('click', event => {
+        filtersBox.addEventListener('click', event => {
             const chip = event.target.closest('.anime-chip');
-            if (!chip || chip.dataset.genre === state.genre) return;
-            state.genre = chip.dataset.genre;
-            renderGenres();
+            const row = chip && chip.closest('[data-group]');
+            if (!row || chip.dataset.value === filters[row.dataset.group]) return;
+            filters[row.dataset.group] = chip.dataset.value;
+            row.querySelectorAll('.anime-chip').forEach(c => c.classList.toggle('active', c === chip));
             load(true);
         });
         sortSelect.addEventListener('change', () => { state.sort = sortSelect.value; load(true); });
 
-        renderGenres();
         load(true);
     }
 

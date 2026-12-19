@@ -552,11 +552,59 @@
     cursor: pointer;
 }
 
+.anime-filters {
+    display: grid;
+    gap: 10px;
+    margin: 14px 0 6px;
+}
+
+/* Label on the left, its chips wrapping beside it; on phones the label sits above */
+.anime-filter-row {
+    display: grid;
+    grid-template-columns: 110px 1fr;
+    align-items: start;
+    gap: 12px;
+}
+
+.anime-filter-label {
+    padding-top: 8px;
+    color: var(--hf-text-3, #808080);
+    font: 600 12px var(--hf-font-body, 'Inter', sans-serif);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+@media (max-width: 640px) {
+    .anime-filter-row {
+        grid-template-columns: 1fr;
+        gap: 6px;
+    }
+
+    .anime-filter-label {
+        padding-top: 0;
+    }
+
+    /* One line per row that scrolls sideways, so the filters don't push the grid a screen down */
+    .anime-filters .anime-genres {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    .anime-filters .anime-genres::-webkit-scrollbar {
+        display: none;
+    }
+
+    .anime-filters .anime-chip {
+        flex-shrink: 0;
+    }
+}
+
 .anime-genres {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin: 14px 0 6px;
+    margin: 0;
 }
 
 .anime-chip {

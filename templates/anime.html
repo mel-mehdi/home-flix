@@ -157,9 +157,11 @@
                 <h2 class="row-title">Browse All Anime</h2>
             </div>
             <div class="anime-browse-controls">
-                <div class="genre-tabs-scroll anime-kind-tabs" role="tablist">
-                    <button class="genre-tab active" data-kind="tv">Series</button>
-                    <button class="genre-tab" data-kind="movie">Movies</button>
+                <div class="genre-tabs-scroll anime-kind-tabs" role="tablist" aria-label="Format">
+                    <button class="genre-tab active" data-format="">All</button>
+                    {% for key, label in browse_formats %}
+                    <button class="genre-tab" data-format="{{ key }}">{{ label }}</button>
+                    {% endfor %}
                 </div>
                 <label class="anime-sort">
                     <span>Sort</span>
@@ -170,7 +172,19 @@
                     </select>
                 </label>
             </div>
-            <div class="anime-genres" id="animeGenres" data-tv='{{ tv_genres|tojson }}' data-movie='{{ movie_genres|tojson }}'></div>
+            <div class="anime-filters" id="animeFilters">
+                {% for group in browse_filters %}
+                <div class="anime-filter-row">
+                    <span class="anime-filter-label">{{ group.label }}</span>
+                    <div class="anime-genres" role="group" aria-label="{{ group.label }}" data-group="{{ group.key }}">
+                        <button class="anime-chip active" data-value="">All</button>
+                        {% for key, label in group.options %}
+                        <button class="anime-chip" data-value="{{ key }}">{{ label }}</button>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
             <div class="anime-grid" id="animeGrid" aria-live="polite"></div>
             <p class="anime-browse-status" id="animeBrowseStatus"></p>
             <div class="anime-scroll-sentinel" id="animeScrollSentinel" aria-hidden="true"></div>
@@ -181,7 +195,6 @@
     <script src="/static/js/navigation.js?v={{ asset_version }}"></script>
     <script src="/static/js/ui-components.js?v={{ asset_version }}"></script>
     <script src="/static/js/my-list.js?v={{ asset_version }}"></script>
-    <template id="animeActionsTemplate">{{ anime_actions() }}</template>
     <script src="/static/js/anime.js?v={{ asset_version }}"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
