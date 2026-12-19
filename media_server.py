@@ -964,7 +964,7 @@ def anime():
     try:
         sections = anime_catalog.home()
         return render_template('anime.html', browse_formats=anime_browse.formats(),
-                               browse_filters=anime_browse.filter_groups(), **sections)
+                               browse_filters=anime_browse.filter_groups(g.get('username')), **sections)
     except Exception as e:
         logger.error(f"Error in anime: {e}")
         return f"Error loading the anime page: {e}", 500
@@ -1148,7 +1148,7 @@ def api_anime_browse():
     sort = request.args.get('sort', 'popular')
     filters = {group: request.args.get(group, '') for group, _, _ in anime_browse.FILTER_GROUPS}
     page = request.args.get('page', 1, type=int)
-    problem = anime_browse.check(fmt, sort, filters) or (None if page >= 1 else 'page must be at least 1')
+    problem = anime_browse.check(fmt, sort, filters, g.get('username')) or (None if page >= 1 else 'page must be at least 1')
     if problem:
         return {'error': problem}, 400
     try:

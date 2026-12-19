@@ -74,6 +74,14 @@ FILTER_GROUPS = [
 ]
 _OPTIONS = {group: {key: (kind, name) for key, _, kind, name in options} for group, _, options in FILTER_GROUPS}
 
+# Options only some accounts see (lower-case usernames); for everyone else they are not offered or accepted
+PRIVATE_OPTIONS = {('theme', 'ecchi'): frozenset({'melmehdi'})}
+
+
+def _allowed(group: str, key: str, username: Optional[str]) -> bool:
+    users = PRIVATE_OPTIONS.get((group, key))
+    return users is None or (username or '').lower() in users
+
 # AniList ranks how strongly a tag fits a title (0-100); weaker ones would put Bleach under Isekai
 MIN_TAG_RANK = 70
 PER_PAGE = 30
@@ -99,9 +107,10 @@ class BrowseError(Exception):
     pass
 
 
-def filter_groups() -> List[Dict[str, Any]]:
-    """The filter rows for the page: [{key, label, options: [[key, label], ...]}]"""
-    return [{'key': group, 'label': label, 'options': [[key, text] for key, text, _, _ in options]}
+def filter_groups(username: Optional[str] = None) -> List[Dict[str, Any]]:
+    """The filter rows this user sees: [{key, label, options: [[key, label], ...]}]"""
+    return [{'key': group, 'label': label,
+             'options': [[key, text] for key, text, _, _ in options if _allowed(group, key, username)]}
             for group, label, options in FILTER_GROUPS]
 
 
@@ -109,14 +118,14 @@ def formats() -> List[List[str]]:
     return [[key, label] for key, (label, _) in FORMATS.items()]
 
 
-def check(fmt: str, sort: str, filters: Dict[str, str]) -> Optional[str]:
-    """Why these Browse parameters are wrong, or None when they are fine"""
+def check(fmt: str, sort: str, filters: Dict[str, str], username: Optional[str] = None) -> Optional[str]:
+    """Why these Browse parameters are wrong for this user, or None when they are fine"""
     if fmt and fmt not in FORMATS:
         return f'format must be one of {", ".join(FORMATS)}'
     if sort not in SORTS:
         return f'sort must be one of {", ".join(SORTS)}'
     for group, value in filters.items():
-        if value and value not in _OPTIONS[group]:
+        if value and (value not in _OPTIONS[group] or not _allowed(group, value, username)):
             return f'unknown {group}: {value}'
     return None
 

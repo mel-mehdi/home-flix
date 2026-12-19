@@ -34,6 +34,18 @@ class VariablesTests(unittest.TestCase):
                        'Iyashikei', 'Gourmet / Cooking', 'Workplace', 'Reverse Harem', "Boys' Love", "Girls' Love"):
             self.assertIn(wanted, labels)
 
+    def test_ecchi_is_only_for_melmehdi(self):
+        def themes(username):
+            row = next(g for g in anime_browse.filter_groups(username) if g['key'] == 'theme')
+            return [key for key, _ in row['options']]
+        self.assertIn('ecchi', themes('melmehdi'))
+        self.assertIn('ecchi', themes('MelMehdi'))
+        self.assertNotIn('ecchi', themes('someone'))
+        self.assertNotIn('ecchi', themes(None))
+        self.assertIn('isekai', themes('someone'))
+        self.assertIsNone(anime_browse.check('', 'popular', {'theme': 'ecchi'}, 'melmehdi'))
+        self.assertIn('theme', anime_browse.check('', 'popular', {'theme': 'ecchi'}, 'someone'))
+
     def test_card(self):
         card = anime_browse.card({'id': 21, 'format': 'OVA', 'seasonYear': None, 'startDate': {'year': 1999},
                                   'averageScore': 87, 'title': {'romaji': 'One Piece', 'english': None},
@@ -61,6 +73,25 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {'has_more': True, 'items': [anime_browse.card(media[0])]})
         self.assertEqual(fetch.call_args[0][0]['tags'], ['Isekai'])
+
+    def signed_in_as(self, username):
+        def sign_in():
+            from flask import g
+            g.username = username
+        hook = patch.dict(self.app.before_request_funcs, {None: [sign_in]})
+        hook.start()
+        self.addCleanup(hook.stop)
+
+    def test_the_ecchi_filter_is_refused_to_other_users(self):
+        self.signed_in_as('someone')
+        self.assertEqual(self.app.test_client().get('/api/anime/browse?theme=ecchi').status_code, 400)
+
+    def test_melmehdi_can_use_the_ecchi_filter(self):
+        self.signed_in_as('melmehdi')
+        with patch.object(anime_browse, '_fetch', return_value=([], False)) as fetch:
+            response = self.app.test_client().get('/api/anime/browse?theme=ecchi')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(fetch.call_args[0][0]['genres'], ['Ecchi'])
 
     def test_bad_filter_is_400_and_anilist_down_is_502(self):
         self.assertEqual(self.app.test_client().get('/api/anime/browse?genre=nope').status_code, 400)
