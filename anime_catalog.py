@@ -10,14 +10,20 @@ from typing import Any, Callable, Dict, List, Optional
 # TMDB genre 16 = Animation; original language Japanese keeps western cartoons out
 _ANIME_FILTER = {'with_genres': '16', 'with_original_language': 'ja', 'include_adult': 'false'}
 
-# Genre chips for the Browse section. TMDB uses different genre IDs for TV and movies.
+# Genre chips for the Browse section: every TMDB genre but Animation (16), which every anime has.
+# TMDB uses different genre IDs for TV and movies. The most watched come first.
 TV_GENRES = [
     ('10759', 'Action & Adventure'), ('35', 'Comedy'), ('18', 'Drama'),
     ('10765', 'Fantasy & Sci-Fi'), ('9648', 'Mystery'), ('10751', 'Family'), ('80', 'Crime'),
+    ('10762', 'Kids'), ('10768', 'War & Politics'), ('99', 'Documentary'), ('37', 'Western'),
+    ('10766', 'Soap'), ('10764', 'Reality'), ('10767', 'Talk'), ('10763', 'News'),
 ]
 MOVIE_GENRES = [
     ('28', 'Action'), ('12', 'Adventure'), ('35', 'Comedy'), ('18', 'Drama'),
     ('14', 'Fantasy'), ('10749', 'Romance'), ('878', 'Science Fiction'), ('9648', 'Mystery'),
+    ('10751', 'Family'), ('27', 'Horror'), ('53', 'Thriller'), ('80', 'Crime'),
+    ('10402', 'Music'), ('36', 'History'), ('10752', 'War'), ('99', 'Documentary'),
+    ('37', 'Western'), ('10770', 'TV Movie'),
 ]
 SORTS = ('popular', 'top', 'new')
 
