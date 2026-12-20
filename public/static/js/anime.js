@@ -85,7 +85,7 @@
         const sentinel = document.getElementById('animeScrollSentinel');
         const status = document.getElementById('animeBrowseStatus');
         const formatTabs = document.querySelectorAll('.anime-kind-tabs .genre-tab');
-        // One choice per filter row (demographic, genre, theme); '' = All
+        // One choice per filter dropdown (demographic, genre, theme); '' = All
         const filters = {};
         filtersBox.querySelectorAll('[data-group]').forEach(row => { filters[row.dataset.group] = ''; });
         const state = { format: '', sort: 'popular', page: 1, loading: false, hasMore: false, request: 0 };
@@ -141,12 +141,12 @@
             formatTabs.forEach(t => t.classList.toggle('active', t === tab));
             load(true);
         }));
-        filtersBox.addEventListener('click', event => {
-            const chip = event.target.closest('.anime-chip');
-            const row = chip && chip.closest('[data-group]');
-            if (!row || chip.dataset.value === filters[row.dataset.group]) return;
-            filters[row.dataset.group] = chip.dataset.value;
-            row.querySelectorAll('.anime-chip').forEach(c => c.classList.toggle('active', c === chip));
+        filtersBox.addEventListener('change', event => {
+            const select = event.target.closest('select[data-group]');
+            if (!select || select.value === filters[select.dataset.group]) return;
+            filters[select.dataset.group] = select.value;
+            // Outlines the dropdown in red while it holds a choice other than All
+            select.closest('.anime-select').classList.toggle('active', select.value !== '');
             load(true);
         });
         sortSelect.addEventListener('change', () => { state.sort = sortSelect.value; load(true); });

@@ -159,31 +159,34 @@
             </div>
             <div class="anime-browse-controls">
                 <div class="genre-tabs-scroll anime-kind-tabs" role="tablist" aria-label="Format">
-                    <button class="genre-tab anime-filter-card active" data-format="">{{ filter_icon('') }}<span class="filter-card-label">All</span></button>
+                    <button class="genre-tab anime-pill active" data-format="">{{ filter_icon('') }}<span>All</span></button>
                     {% for key, label in browse_formats %}
-                    <button class="genre-tab anime-filter-card" data-format="{{ key }}">{{ filter_icon(key) }}<span class="filter-card-label">{{ label }}</span></button>
+                    <button class="genre-tab anime-pill" data-format="{{ key }}">{{ filter_icon(key) }}<span>{{ label }}</span></button>
                     {% endfor %}
                 </div>
                 <label class="anime-sort">
                     <span>Sort</span>
-                    <select id="animeSort">
-                        <option value="popular">Most popular</option>
-                        <option value="top">Top rated</option>
-                        <option value="new">Newest</option>
-                    </select>
+                    <span class="anime-select">
+                        <select id="animeSort" autocomplete="off">
+                            <option value="popular">Most popular</option>
+                            <option value="top">Top rated</option>
+                            <option value="new">Newest</option>
+                        </select>
+                    </span>
                 </label>
             </div>
+            {# One dropdown per filter group (demographic, genre, theme); '' = All. Choices combine.
+               autocomplete=off: a reload must not restore a choice that anime.js doesn't know about. #}
             <div class="anime-filters" id="animeFilters">
                 {% for group in browse_filters %}
-                <div class="anime-filter-row">
-                    <span class="anime-filter-label">{{ group.label }}</span>
-                    <div class="anime-genres" role="group" aria-label="{{ group.label }}" data-group="{{ group.key }}">
-                        <button class="anime-chip anime-filter-card active" data-value="">{{ filter_icon('') }}<span class="filter-card-label">All</span></button>
+                <span class="anime-select">
+                    <select data-group="{{ group.key }}" aria-label="{{ group.label }}" autocomplete="off">
+                        <option value="">All {{ group.label|lower }}s</option>
                         {% for key, label in group.options %}
-                        <button class="anime-chip anime-filter-card" data-value="{{ key }}">{{ filter_icon(key) }}<span class="filter-card-label">{{ label }}</span></button>
+                        <option value="{{ key }}">{{ label }}</option>
                         {% endfor %}
-                    </div>
-                </div>
+                    </select>
+                </span>
                 {% endfor %}
             </div>
             <div class="anime-grid" id="animeGrid" aria-live="polite"></div>
