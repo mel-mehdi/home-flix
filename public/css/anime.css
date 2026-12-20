@@ -530,8 +530,15 @@
     margin-top: 6px;
 }
 
+/* The format cards scroll sideways when they don't fit; the padding leaves room for the
+   hover lift and glow, which the scroll box would otherwise clip */
 .anime-kind-tabs {
     display: flex;
+    gap: 10px;
+    min-width: 0;
+    max-width: 100%;
+    margin: -8px -8px -14px;
+    padding: 8px 8px 14px;
 }
 
 .anime-sort {
@@ -554,8 +561,8 @@
 
 .anime-filters {
     display: grid;
-    gap: 10px;
-    margin: 14px 0 6px;
+    gap: 14px;
+    margin: 18px 0 6px;
 }
 
 /* Label on the left, its chips wrapping beside it; on phones the label sits above */
@@ -567,7 +574,7 @@
 }
 
 .anime-filter-label {
-    padding-top: 8px;
+    padding-top: 26px; /* level with the middle of the first line of cards */
     color: var(--hf-text-3, #808080);
     font: 600 12px var(--hf-font-body, 'Inter', sans-serif);
     letter-spacing: 0.06em;
@@ -584,11 +591,14 @@
         padding-top: 0;
     }
 
-    /* One line per row that scrolls sideways, so the filters don't push the grid a screen down */
+    /* One line per row that scrolls sideways, so the filters don't push the grid a screen down;
+       the padding keeps the hover lift and glow inside the scroll box */
     .anime-filters .anime-genres {
         flex-wrap: nowrap;
         overflow-x: auto;
         scrollbar-width: none;
+        margin: -6px;
+        padding: 6px;
     }
 
     .anime-filters .anime-genres::-webkit-scrollbar {
@@ -603,30 +613,161 @@
 .anime-genres {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 10px;
     margin: 0;
 }
 
-.anime-chip {
-    padding: 7px 14px;
-    border: 1px solid var(--hf-line, rgba(255, 255, 255, 0.1));
-    border-radius: 999px;
-    background: var(--hf-surface, #141414);
-    color: var(--hf-text-2, #b3b3b3);
-    font: 500 13px var(--hf-font-body, 'Inter', sans-serif);
+/* ---------- Filter cards: icon above the label (format tabs and every filter row) ----------
+   Scoped under .anime-page .anime-browse so they win over theme.css's .genre-tab, which loads later. */
+
+.anime-page .anime-browse .anime-filter-card {
+    position: relative;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    gap: 7px;
+    min-width: 86px;
+    min-height: 0;
+    padding: 12px 14px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.01) 100%),
+        var(--hf-surface, #141414);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    color: #fff;
     cursor: pointer;
-    transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+    transition:
+        transform 0.28s var(--hf-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+        border-color 0.28s ease,
+        box-shadow 0.28s ease,
+        background-color 0.28s ease;
 }
 
-.anime-chip:hover {
-    color: #fff;
-    border-color: rgba(255, 255, 255, 0.3);
+/* theme.css draws an underline under .genre-tab; the card's border replaces it */
+.anime-page .anime-browse .anime-filter-card::after {
+    display: none;
 }
 
-.anime-chip.active {
-    background: var(--hf-red, #e50914);
-    border-color: var(--hf-red, #e50914);
+.anime-page .anime-browse .anime-filter-card .filter-card-icon {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    opacity: 0.92;
+    transition: transform 0.28s var(--hf-ease, cubic-bezier(0.22, 1, 0.36, 1)), opacity 0.2s ease;
+}
+
+.anime-page .anime-browse .anime-filter-card .filter-card-label {
+    color: var(--hf-text-2, #b3b3b3);
+    font: 500 12px/1.2 var(--hf-font-body, 'Inter', sans-serif);
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    transition: color 0.2s ease;
+}
+
+/* Format tabs are the main choice: a little larger than the filter rows */
+.anime-page .anime-kind-tabs .anime-filter-card {
+    min-width: 100px;
+    padding: 14px 18px 12px;
+    gap: 8px;
+}
+
+.anime-page .anime-kind-tabs .anime-filter-card .filter-card-icon {
+    width: 26px;
+    height: 26px;
+}
+
+.anime-page .anime-kind-tabs .anime-filter-card .filter-card-label {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.anime-page .anime-browse .anime-filter-card:hover {
+    transform: translateY(-2px) scale(1.04);
+    border-color: rgba(229, 9, 20, 0.55);
+    box-shadow:
+        0 0 0 1px rgba(229, 9, 20, 0.18),
+        0 10px 26px -10px var(--hf-red-glow, rgba(229, 9, 20, 0.35));
+}
+
+.anime-page .anime-browse .anime-filter-card:hover .filter-card-icon {
+    opacity: 1;
+    transform: scale(1.08);
+}
+
+.anime-page .anime-browse .anime-filter-card:hover .filter-card-label {
     color: #fff;
+}
+
+.anime-page .anime-browse .anime-filter-card:active {
+    transform: translateY(0) scale(0.98);
+    transition-duration: 0.1s;
+}
+
+.anime-page .anime-browse .anime-filter-card.active {
+    border-color: #ff2a36;
+    background: linear-gradient(150deg, #f6121d 0%, #c10812 48%, #7a040b 100%);
+    box-shadow:
+        0 0 0 1px rgba(255, 42, 54, 0.35),
+        0 8px 26px -8px rgba(229, 9, 20, 0.7),
+        inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.anime-page .anime-browse .anime-filter-card.active .filter-card-icon {
+    opacity: 1;
+}
+
+.anime-page .anime-browse .anime-filter-card.active .filter-card-label {
+    color: #fff;
+    font-weight: 600;
+}
+
+.anime-page .anime-browse .anime-filter-card:focus {
+    outline: none;
+}
+
+.anime-page .anime-browse .anime-filter-card:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+    .anime-page .anime-browse .anime-filter-card {
+        min-width: 76px;
+        padding: 10px 12px 9px;
+        gap: 6px;
+    }
+
+    .anime-page .anime-kind-tabs .anime-filter-card {
+        min-width: 84px;
+        padding: 12px 14px 10px;
+    }
+
+    .anime-page .anime-kind-tabs .anime-filter-card .filter-card-icon {
+        width: 22px;
+        height: 22px;
+    }
+}
+
+/* Touch screens have no hover: don't leave a tapped card lifted */
+@media (hover: none) {
+    .anime-page .anime-browse .anime-filter-card:hover {
+        transform: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .anime-page .anime-browse .anime-filter-card,
+    .anime-page .anime-browse .anime-filter-card .filter-card-icon {
+        transition: none;
+    }
+
+    .anime-page .anime-browse .anime-filter-card:hover,
+    .anime-page .anime-browse .anime-filter-card:hover .filter-card-icon {
+        transform: none;
+    }
 }
 
 .anime-grid {

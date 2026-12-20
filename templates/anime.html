@@ -152,15 +152,16 @@
         {{ anime_row('Latest Anime Movies', latest_movies, tag='New') }}
         {{ anime_row('Top 10 Anime Movies', popular_movies, tag='Popular', ranked=true) }}
 
+        {% from '_anime_filter_icons.html' import filter_icon %}
         <section class="content-row anime-browse" id="animeBrowse">
             <div class="row-header">
                 <h2 class="row-title">Browse All Anime</h2>
             </div>
             <div class="anime-browse-controls">
                 <div class="genre-tabs-scroll anime-kind-tabs" role="tablist" aria-label="Format">
-                    <button class="genre-tab active" data-format="">All</button>
+                    <button class="genre-tab anime-filter-card active" data-format="">{{ filter_icon('') }}<span class="filter-card-label">All</span></button>
                     {% for key, label in browse_formats %}
-                    <button class="genre-tab" data-format="{{ key }}">{{ label }}</button>
+                    <button class="genre-tab anime-filter-card" data-format="{{ key }}">{{ filter_icon(key) }}<span class="filter-card-label">{{ label }}</span></button>
                     {% endfor %}
                 </div>
                 <label class="anime-sort">
@@ -177,9 +178,9 @@
                 <div class="anime-filter-row">
                     <span class="anime-filter-label">{{ group.label }}</span>
                     <div class="anime-genres" role="group" aria-label="{{ group.label }}" data-group="{{ group.key }}">
-                        <button class="anime-chip active" data-value="">All</button>
+                        <button class="anime-chip anime-filter-card active" data-value="">{{ filter_icon('') }}<span class="filter-card-label">All</span></button>
                         {% for key, label in group.options %}
-                        <button class="anime-chip" data-value="{{ key }}">{{ label }}</button>
+                        <button class="anime-chip anime-filter-card" data-value="{{ key }}">{{ filter_icon(key) }}<span class="filter-card-label">{{ label }}</span></button>
                         {% endfor %}
                     </div>
                 </div>
