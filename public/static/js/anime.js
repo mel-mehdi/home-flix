@@ -81,7 +81,6 @@
         const grid = document.getElementById('animeGrid');
         if (!grid) return;
         const filtersBox = document.getElementById('animeFilters');
-        const sortSelect = document.getElementById('animeSort');
         const sentinel = document.getElementById('animeScrollSentinel');
         const status = document.getElementById('animeBrowseStatus');
         const formatTabs = document.querySelectorAll('.anime-kind-tabs .genre-tab');
@@ -141,17 +140,142 @@
             formatTabs.forEach(t => t.classList.toggle('active', t === tab));
             load(true);
         }));
-        filtersBox.addEventListener('change', event => {
-            const select = event.target.closest('select[data-group]');
-            if (!select || select.value === filters[select.dataset.group]) return;
-            filters[select.dataset.group] = select.value;
-            // Outlines the dropdown in red while it holds a choice other than All
-            select.closest('.anime-select').classList.toggle('active', select.value !== '');
+        // Sort and the three filters are the same dropdown; the Sort one has the group 'sort'
+        initDropdowns(document.getElementById('animeBrowse'), (group, value) => {
+            if (group === 'sort') {
+                if (value === state.sort) return;
+                state.sort = value;
+            } else {
+                if (value === filters[group]) return;
+                filters[group] = value;
+            }
             load(true);
         });
-        sortSelect.addEventListener('change', () => { state.sort = sortSelect.value; load(true); });
 
         load(true);
+    }
+
+    // ---------- Browse dropdowns (Sort, Demographic, Genre, Theme) ----------
+    // A button that opens a listbox whose options each show an icon (templates/anime.html).
+    // Mouse: click to open and pick, click elsewhere to close. Keyboard: Enter, Space or an arrow
+    // opens it; the arrows, Home and End move; Enter or Space picks; Escape and Tab close it.
+    // onChoose(group, value) gets every pick; in a filter, value '' means All.
+    function initDropdowns(box, onChoose) {
+        let openDropdown = null;
+        const optionsOf = dropdown => [...dropdown.querySelectorAll('[role="option"]')];
+
+        // Focuses an option without scrolling the page, scrolling only the menu to show it
+        function focusOption(menu, option) {
+            option.focus({ preventScroll: true });
+            if (option.offsetTop < menu.scrollTop) {
+                menu.scrollTop = option.offsetTop - 6;
+            } else if (option.offsetTop + option.offsetHeight > menu.scrollTop + menu.clientHeight) {
+                menu.scrollTop = option.offsetTop + option.offsetHeight - menu.clientHeight + 6;
+            }
+        }
+
+        function close(dropdown, focusToggle) {
+            if (!dropdown || dropdown !== openDropdown) return;
+            const toggle = dropdown.querySelector('.anime-dropdown-toggle');
+            dropdown.querySelector('[role="listbox"]').hidden = true;
+            dropdown.classList.remove('open', 'align-right');
+            toggle.setAttribute('aria-expanded', 'false');
+            openDropdown = null;
+            if (focusToggle) toggle.focus();
+        }
+
+        function open(dropdown) {
+            close(openDropdown, false);
+            const menu = dropdown.querySelector('[role="listbox"]');
+            menu.hidden = false;
+            dropdown.classList.add('open');
+            dropdown.querySelector('.anime-dropdown-toggle').setAttribute('aria-expanded', 'true');
+            openDropdown = dropdown;
+            // A menu that would run off the right edge of the screen opens leftwards instead
+            const right = menu.getBoundingClientRect().right;
+            dropdown.classList.toggle('align-right', right > document.documentElement.clientWidth - 8);
+            const options = optionsOf(dropdown);
+            const selected = options.find(o => o.getAttribute('aria-selected') === 'true') || options[0];
+            menu.scrollTop = selected.offsetTop - (menu.clientHeight - selected.offsetHeight) / 2;
+            selected.focus({ preventScroll: true });
+        }
+
+        function choose(dropdown, option) {
+            const value = option.dataset.value;
+            const group = dropdown.dataset.label;
+            const label = value ? option.textContent.trim() : group;  // a filter's All shows the group's name
+            optionsOf(dropdown).forEach(o => o.setAttribute('aria-selected', String(o === option)));
+            const text = document.createElement('span');
+            text.className = 'anime-dropdown-text';
+            text.textContent = label;
+            const toggle = dropdown.querySelector('.anime-dropdown-toggle');
+            toggle.replaceChildren(option.querySelector('svg').cloneNode(true), text);
+            toggle.setAttribute('aria-label', `${group}: ${value ? label : 'All'}`);
+            dropdown.classList.toggle('active', value !== '' && dropdown.dataset.group !== 'sort');  // a filter is red while it holds a choice
+            close(dropdown, true);
+            onChoose(dropdown.dataset.group, value);
+        }
+
+        box.querySelectorAll('.anime-dropdown').forEach(dropdown => {
+            const toggle = dropdown.querySelector('.anime-dropdown-toggle');
+            const menu = dropdown.querySelector('[role="listbox"]');
+
+            toggle.addEventListener('click', () => {
+                if (openDropdown === dropdown) close(dropdown, false);
+                else open(dropdown);
+            });
+            toggle.addEventListener('keydown', event => {
+                if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                event.preventDefault();
+                open(dropdown);
+            });
+            menu.addEventListener('click', event => {
+                const option = event.target.closest('[role="option"]');
+                if (option) choose(dropdown, option);
+            });
+            menu.addEventListener('keydown', event => {
+                const options = optionsOf(dropdown);
+                const index = options.indexOf(document.activeElement);
+                let next;
+                switch (event.key) {
+                    case 'ArrowDown': next = options[Math.min(index + 1, options.length - 1)]; break;
+                    case 'ArrowUp': next = options[Math.max(index - 1, 0)]; break;
+                    case 'Home': next = options[0]; break;
+                    case 'End': next = options[options.length - 1]; break;
+                    case 'Enter':
+                        event.preventDefault();
+                        if (index >= 0) choose(dropdown, options[index]);
+                        return;
+                    case ' ':
+                        event.preventDefault();  // no page scroll; the pick happens on keyup, below
+                        return;
+                    case 'Escape':
+                        event.preventDefault();
+                        close(dropdown, true);
+                        return;
+                    case 'Tab':
+                        // Back on the toggle before the browser moves focus, so Tab goes on to the next control
+                        close(dropdown, true);
+                        return;
+                    default:
+                        return;
+                }
+                event.preventDefault();
+                focusOption(menu, next);
+            });
+            // Space picks on keyup: a button acts on Space's keyup, so picking on keydown would hand
+            // that keyup to the toggle (focused again after the pick) and reopen the menu
+            menu.addEventListener('keyup', event => {
+                if (event.key !== ' ') return;
+                const option = document.activeElement.closest('[role="option"]');
+                if (option && menu.contains(option)) choose(dropdown, option);
+            });
+        });
+
+        document.addEventListener('click', event => {
+            if (openDropdown && !openDropdown.contains(event.target)) close(openDropdown, false);
+        });
+        window.addEventListener('resize', () => close(openDropdown, false));
     }
 
     // ---------- Poster hover buttons: Play, My List, Like, More info (same as the home cards) ----------
