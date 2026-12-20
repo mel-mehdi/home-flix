@@ -528,7 +528,43 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    margin-top: 6px;
+    margin-top: -4px;
+}
+
+/* The controls stay under the fixed navbar while the grid scrolls, until the end of Browse All
+   Anime. ::before is a page-coloured backdrop the full width of the screen, so posters don't show
+   through beside the controls; once the bar sticks, anime.js adds .is-stuck, which draws a line
+   and a soft shadow under it. */
+.anime-browse-controls {
+    position: sticky;
+    top: 68px; /* navbar height (theme.css) */
+    z-index: 50; /* over the posters, under the navbar (999) */
+    padding: 10px 0;
+}
+
+.anime-browse-controls::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 100vw;
+    margin-left: -50vw;
+    border-bottom: 1px solid transparent;
+    background: var(--hf-bg, #080808);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.anime-browse-controls.is-stuck::before {
+    border-bottom-color: var(--hf-line, rgba(255, 255, 255, 0.1));
+    box-shadow: 0 14px 20px -14px rgba(0, 0, 0, 0.8);
+}
+
+@media (max-width: 600px) {
+    .anime-browse-controls {
+        top: 60px; /* theme.css's navbar height on phones */
+    }
 }
 
 .anime-browse-controls.stacked {

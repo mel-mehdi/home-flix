@@ -153,6 +153,19 @@
         window.addEventListener('resize', fitControls);
         if (document.fonts) document.fonts.ready.then(fitControls);
 
+        // The controls stick under the navbar while the grid scrolls (anime.css); once stuck they
+        // get .is-stuck, which draws a line under them. Checked at most once a frame.
+        let stuckCheck = 0;
+        function markStuck() {
+            stuckCheck = 0;
+            const stickyTop = parseFloat(getComputedStyle(controls).top) || 0;
+            controls.classList.toggle('is-stuck', controls.getBoundingClientRect().top <= stickyTop + 0.5);
+        }
+        window.addEventListener('scroll', () => {
+            if (!stuckCheck) stuckCheck = requestAnimationFrame(markStuck);
+        }, { passive: true });
+        markStuck();
+
         // Sort and the three filters are the same dropdown; the Sort one has the group 'sort'
         initDropdowns(document.getElementById('animeBrowse'), (group, value) => {
             fitControls();
