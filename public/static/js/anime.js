@@ -140,8 +140,22 @@
             formatTabs.forEach(t => t.classList.toggle('active', t === tab));
             load(true);
         }));
+        // The filter dropdowns sit on the format line while everything fits; when the line is too
+        // long (the format pills would be cut) they take a line of their own (.stacked, anime.css).
+        // Their width changes with the choice, so this runs after each pick as well as on resize.
+        const controls = formatTabs[0].closest('.anime-browse-controls');
+        const formatRow = formatTabs[0].parentElement;
+        function fitControls() {
+            controls.classList.remove('stacked');
+            if (formatRow.scrollWidth > formatRow.clientWidth + 1) controls.classList.add('stacked');
+        }
+        fitControls();
+        window.addEventListener('resize', fitControls);
+        if (document.fonts) document.fonts.ready.then(fitControls);
+
         // Sort and the three filters are the same dropdown; the Sort one has the group 'sort'
         initDropdowns(document.getElementById('animeBrowse'), (group, value) => {
+            fitControls();
             if (group === 'sort') {
                 if (value === state.sort) return;
                 state.sort = value;

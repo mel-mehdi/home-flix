@@ -164,7 +164,30 @@
                     <button class="genre-tab anime-pill" data-format="{{ key }}">{{ filter_icon(key) }}<span>{{ label }}</span></button>
                     {% endfor %}
                 </div>
-                {# Same dropdown as the filters below (anime.js), each option with its icon. The first
+                {# One dropdown per filter group (demographic, genre, theme); data-value '' = All. Choices
+                   combine. A custom listbox rather than a <select>, so every option can show its icon;
+                   anime.js opens it, moves through it with the keyboard and applies the choice. #}
+                <div class="anime-filters" id="animeFilters">
+                    {% for group in browse_filters %}
+                    <div class="anime-dropdown" data-group="{{ group.key }}" data-label="{{ group.label }}">
+                        <button type="button" class="anime-dropdown-toggle" aria-haspopup="listbox" aria-expanded="false"
+                                aria-controls="animeFilter-{{ group.key }}" aria-label="{{ group.label }}: All">
+                            {{ filter_icon('@' ~ group.key, 'anime-dropdown-icon') }}<span class="anime-dropdown-text">{{ group.label }}</span>
+                        </button>
+                        <ul class="anime-dropdown-menu" id="animeFilter-{{ group.key }}" role="listbox" aria-label="{{ group.label }}" hidden>
+                            <li class="anime-dropdown-option" role="option" tabindex="-1" data-value="" aria-selected="true">
+                                {{ filter_icon('@' ~ group.key, 'anime-dropdown-icon') }}<span class="anime-dropdown-text">All {{ group.label|lower }}s</span>
+                            </li>
+                            {% for key, label in group.options %}
+                            <li class="anime-dropdown-option" role="option" tabindex="-1" data-value="{{ key }}" aria-selected="false">
+                                {{ filter_icon(key, 'anime-dropdown-icon') }}<span class="anime-dropdown-text">{{ label }}</span>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                    {% endfor %}
+                </div>
+                {# Same dropdown as the filters (anime.js), each option with its icon. The first
                    sort is the starting one and must match state.sort in anime.js. #}
                 {% set sorts = [('popular', 'Most popular'), ('top', 'Top rated'), ('new', 'Newest')] %}
                 <div class="anime-sort">
@@ -183,29 +206,6 @@
                         </ul>
                     </div>
                 </div>
-            </div>
-            {# One dropdown per filter group (demographic, genre, theme); data-value '' = All. Choices
-               combine. A custom listbox rather than a <select>, so every option can show its icon;
-               anime.js opens it, moves through it with the keyboard and applies the choice. #}
-            <div class="anime-filters" id="animeFilters">
-                {% for group in browse_filters %}
-                <div class="anime-dropdown" data-group="{{ group.key }}" data-label="{{ group.label }}">
-                    <button type="button" class="anime-dropdown-toggle" aria-haspopup="listbox" aria-expanded="false"
-                            aria-controls="animeFilter-{{ group.key }}" aria-label="{{ group.label }}: All">
-                        {{ filter_icon('@' ~ group.key, 'anime-dropdown-icon') }}<span class="anime-dropdown-text">{{ group.label }}</span>
-                    </button>
-                    <ul class="anime-dropdown-menu" id="animeFilter-{{ group.key }}" role="listbox" aria-label="{{ group.label }}" hidden>
-                        <li class="anime-dropdown-option" role="option" tabindex="-1" data-value="" aria-selected="true">
-                            {{ filter_icon('@' ~ group.key, 'anime-dropdown-icon') }}<span class="anime-dropdown-text">All {{ group.label|lower }}s</span>
-                        </li>
-                        {% for key, label in group.options %}
-                        <li class="anime-dropdown-option" role="option" tabindex="-1" data-value="{{ key }}" aria-selected="false">
-                            {{ filter_icon(key, 'anime-dropdown-icon') }}<span class="anime-dropdown-text">{{ label }}</span>
-                        </li>
-                        {% endfor %}
-                    </ul>
-                </div>
-                {% endfor %}
             </div>
             <div class="anime-grid" id="animeGrid" aria-live="polite"></div>
             <p class="anime-browse-status" id="animeBrowseStatus"></p>
