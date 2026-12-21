@@ -1272,7 +1272,13 @@ def anime_details(anilist_id):
         return redirect(target)
 
     episodes = item.get('episodes') or (1 if item.get('format') == 'MOVIE' else 0)
-    return render_template('anime_details.html', anime=item, episodes=episodes)
+    extras = {}
+    if item.get('mal_id'):
+        try:
+            extras = anime_metadata_client.jikan.get_full(item['mal_id']) or {}
+        except Exception as exc:  # the enrichment is optional, never block the page
+            logger.info("Jikan enrichment failed for MAL %s: %s", item['mal_id'], exc)
+    return render_template('anime_details.html', anime=item, episodes=episodes, extras=extras)
 
 
 @app.route('/api/anime/catalog/anilist/<int:anilist_id>')

@@ -298,12 +298,79 @@ class KitsuClient:
         return episodes
 
 
+class JikanClient:
+    """MyAnimeList data via the free Jikan v4 API, used to enrich an AniList entry.
+
+    Public rate limit: 3 req/sec, 60 req/min. We only call it once per details page
+    and cache for a day, so the limit is not a concern in practice.
+    """
+
+    def __init__(self, timeout: int = 10) -> None:
+        self.timeout = timeout
+
+    def get_full(self, mal_id: int) -> Optional[Dict[str, Any]]:
+        """Fetch /anime/{mal_id}/full and return a small normalized bundle, or None."""
+        if not mal_id:
+            return None
+        cache_key = f'full:{mal_id}'
+        cached = cache_manager.get('jikan', cache_key, 86400)
+        if cached is not None:
+            return cached
+
+        url = f'{api_config.JIKAN_API_BASE_URL.rstrip("/")}/anime/{mal_id}/full'
+        try:
+            response = requests.get(url, timeout=self.timeout)
+            if response.status_code == 404:
+                cache_manager.set('jikan', cache_key, {})
+                return {}
+            if response.status_code == 429:
+                return None  # rate-limited: don't cache, try again next visit
+            response.raise_for_status()
+            data = (response.json() or {}).get('data') or {}
+        except (requests.RequestException, ValueError):
+            return None
+
+        result = _normalize_jikan(data)
+        cache_manager.set('jikan', cache_key, result)
+        return result
+
+
+def _normalize_jikan(data: Dict[str, Any]) -> Dict[str, Any]:
+    trailer = data.get('trailer') or {}
+    aired = (data.get('aired') or {}).get('string')
+    studios = [studio.get('name') for studio in (data.get('studios') or []) if studio.get('name')]
+    producers = [p.get('name') for p in (data.get('producers') or []) if p.get('name')]
+    source = data.get('source')
+    rating = data.get('rating')  # e.g., 'PG-13 - Teens 13 or older'
+    synopsis = (data.get('synopsis') or '').strip() or None
+    background = (data.get('background') or '').strip() or None
+    return {
+        'mal_url': data.get('url'),
+        'synopsis': synopsis,
+        'background': background,
+        'trailer_youtube_id': trailer.get('youtube_id'),
+        'trailer_url': trailer.get('url'),
+        'trailer_embed_url': trailer.get('embed_url'),
+        'studios': studios,
+        'producers': producers,
+        'source': source,
+        'rating': rating.split(' - ')[0] if rating else None,  # 'PG-13'
+        'rating_full': rating,
+        'aired': aired,
+        'season_label': (
+            f"{(data.get('season') or '').title()} {data.get('year')}"
+            if data.get('season') and data.get('year') else None
+        ),
+    }
+
+
 class AnimeMetadataClient:
-    """Aggregate AniList and Kitsu records, merging only on explicit AniList IDs."""
+    """Aggregate AniList, Kitsu and Jikan records, merging only on explicit IDs."""
 
     def __init__(self) -> None:
         self.anilist = AniListClient(timeout=api_config.REQUEST_TIMEOUT)
         self.kitsu = KitsuClient(timeout=api_config.REQUEST_TIMEOUT)
+        self.jikan = JikanClient(timeout=api_config.REQUEST_TIMEOUT)
 
     def search(self, query: str, limit: int = 15) -> Dict[str, Any]:
         errors: List[str] = []

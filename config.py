@@ -45,6 +45,9 @@ class APIConfig:
     KITSU_API_BASE_URL: str = os.getenv(
         'KITSU_API_BASE_URL', 'https://kitsu.io/api/edge'
     )
+    JIKAN_API_BASE_URL: str = os.getenv(
+        'JIKAN_API_BASE_URL', 'https://api.jikan.moe/v4'
+    )
     EMNEX_ANIME_API_KEY: str = os.getenv('EMNEX_ANIME_API_KEY', '')
     EMNEX_ANIME_BASE_URL: str = os.getenv(
         'EMNEX_ANIME_BASE_URL', 'https://api.emnexanime.site'

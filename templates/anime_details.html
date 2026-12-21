@@ -250,7 +250,9 @@
                     <span class="match-score">{{ anime.average_score }}% Match</span>
                     {% endif %}
                     {% if anime.year %}<span>{{ anime.year }}</span>{% endif %}
-                    {% if anime.format %}
+                    {% if extras.rating %}
+                    <span class="rating-badge">{{ extras.rating }}</span>
+                    {% elif anime.format %}
                     <span class="rating-badge">{{ 'Movie' if anime.format == 'MOVIE' else anime.format|replace('_', ' ')|title }}</span>
                     {% endif %}
                     {% if anime.episodes and anime.format != 'MOVIE' %}
@@ -262,8 +264,9 @@
                     <span class="genre-tag">HD</span>
                 </div>
 
-                {% if anime.description %}
-                <p class="series-overview">{{ anime.description }}</p>
+                {% set synopsis = extras.synopsis if extras.synopsis and (not anime.description or extras.synopsis|length > anime.description|length) else anime.description %}
+                {% if synopsis %}
+                <p class="series-overview">{{ synopsis }}</p>
                 {% endif %}
 
                 <div class="series-action-buttons">
@@ -273,12 +276,28 @@
                         </svg>
                         {{ 'Play' if anime.format == 'MOVIE' else 'Play Episode 1' }}
                     </a>
+                    {% if extras.trailer_youtube_id %}
+                    <button type="button" class="btn-add-list" onclick="openTrailer()">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M8 5v14l11-7z" fill="currentColor"/>
+                        </svg>
+                        Trailer
+                    </button>
+                    {% endif %}
                     {% if anime.url %}
                     <a href="{{ anime.url }}" target="_blank" rel="noopener" class="btn-add-list">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                             <path d="M14 3h7v7h-2V6.41l-9.29 9.3-1.42-1.42 9.3-9.29H14V3zM5 5h5v2H7v10h10v-3h2v5H5V5z" fill="currentColor"/>
                         </svg>
-                        View on AniList
+                        AniList
+                    </a>
+                    {% endif %}
+                    {% if extras.mal_url %}
+                    <a href="{{ extras.mal_url }}" target="_blank" rel="noopener" class="btn-add-list">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M14 3h7v7h-2V6.41l-9.29 9.3-1.42-1.42 9.3-9.29H14V3zM5 5h5v2H7v10h10v-3h2v5H5V5z" fill="currentColor"/>
+                        </svg>
+                        MyAnimeList
                     </a>
                     {% endif %}
                 </div>
@@ -294,16 +313,36 @@
                 </div>
             </div>
             {% endif %}
+            {% if extras.studios %}
+            <div class="info-row">
+                <div class="info-label">Studio{{ 's' if extras.studios|length > 1 else '' }}:</div>
+                <div class="info-value">{{ extras.studios|join(', ') }}</div>
+            </div>
+            {% endif %}
+            {% if extras.source %}
+            <div class="info-row">
+                <div class="info-label">Source:</div>
+                <div class="info-value">{{ extras.source }}</div>
+            </div>
+            {% endif %}
+            {% if extras.aired %}
+            <div class="info-row">
+                <div class="info-label">Aired:</div>
+                <div class="info-value">{{ extras.aired }}</div>
+            </div>
+            {% endif %}
             {% if anime.status %}
             <div class="info-row">
                 <div class="info-label">Status:</div>
                 <div class="info-value">{{ anime.status|replace('_', ' ')|title }}</div>
             </div>
             {% endif %}
+            {% if extras.rating_full %}
             <div class="info-row">
-                <div class="info-label">Source:</div>
-                <div class="info-value">AniList</div>
+                <div class="info-label">Rating:</div>
+                <div class="info-value">{{ extras.rating_full }}</div>
             </div>
+            {% endif %}
         </div>
 
         {% if episodes > 1 %}
@@ -318,6 +357,15 @@
         {% endif %}
     </div>
 
+    {% if extras.trailer_youtube_id %}
+    <div id="trailerModal" class="trailer-modal" style="display:none;position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,0.9);align-items:center;justify-content:center;" onclick="closeTrailer(event)">
+        <button type="button" onclick="closeTrailer()" aria-label="Close trailer" style="position:absolute;top:20px;right:20px;background:rgba(0,0,0,0.6);color:#fff;border:none;border-radius:50%;width:44px;height:44px;font-size:1.4rem;cursor:pointer;">×</button>
+        <div style="width:min(90vw, 960px);aspect-ratio:16/9;">
+            <iframe id="trailerFrame" src="" width="100%" height="100%" frameborder="0" allow="autoplay; encrypted-media" allowfullscreen style="border-radius:8px;"></iframe>
+        </div>
+    </div>
+    {% endif %}
+
     <script src="/static/js/netflix.js?v={{ asset_version }}"></script>
     <script src="/static/js/ui-components.js?v={{ asset_version }}"></script>
     <script>
@@ -326,6 +374,25 @@
             if (!navbar) return;
             navbar.style.background = window.scrollY > 50 ? 'rgba(20, 20, 20, 0.95)' : 'transparent';
         });
+
+        {% if extras.trailer_youtube_id %}
+        function openTrailer() {
+            const modal = document.getElementById('trailerModal');
+            const frame = document.getElementById('trailerFrame');
+            frame.src = 'https://www.youtube.com/embed/{{ extras.trailer_youtube_id }}?autoplay=1&rel=0';
+            modal.style.display = 'flex';
+        }
+        function closeTrailer(event) {
+            if (event && event.target.id !== 'trailerModal' && event.currentTarget !== event.target && event.target.tagName !== 'BUTTON') return;
+            const modal = document.getElementById('trailerModal');
+            const frame = document.getElementById('trailerFrame');
+            frame.src = '';
+            modal.style.display = 'none';
+        }
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') closeTrailer();
+        });
+        {% endif %}
     </script>
 </body>
 </html>
