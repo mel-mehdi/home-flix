@@ -334,6 +334,41 @@ class JikanClient:
         cache_manager.set('jikan', cache_key, result)
         return result
 
+    def get_episodes(self, mal_id: int, max_pages: int = 3) -> List[Dict[str, Any]]:
+        """Fetch /anime/{mal_id}/episodes (100 per page): title, air date, filler/recap flags."""
+        if not mal_id:
+            return []
+        cache_key = f'episodes:{mal_id}'
+        cached = cache_manager.get('jikan', cache_key, 86400)
+        if cached is not None:
+            return cached
+
+        collected: List[Dict[str, Any]] = []
+        for page in range(1, max_pages + 1):
+            url = f'{api_config.JIKAN_API_BASE_URL.rstrip("/")}/anime/{mal_id}/episodes'
+            try:
+                response = requests.get(url, params={'page': page}, timeout=self.timeout)
+                if response.status_code in (404, 429):
+                    break
+                response.raise_for_status()
+                payload = response.json() or {}
+            except (requests.RequestException, ValueError):
+                break
+            for ep in payload.get('data') or []:
+                collected.append({
+                    'number': ep.get('mal_id'),
+                    'title': ep.get('title') or ep.get('title_romanji') or ep.get('title_japanese'),
+                    'aired': (ep.get('aired') or '')[:10] if ep.get('aired') else None,
+                    'filler': bool(ep.get('filler')),
+                    'recap': bool(ep.get('recap')),
+                    'score': ep.get('score'),
+                })
+            if not (payload.get('pagination') or {}).get('has_next_page'):
+                break
+
+        cache_manager.set('jikan', cache_key, collected)
+        return collected
+
 
 def _normalize_jikan(data: Dict[str, Any]) -> Dict[str, Any]:
     trailer = data.get('trailer') or {}

@@ -155,7 +155,9 @@
         }
 
         .episodes-section {
-            padding: 0 60px 60px;
+            padding: 20px 60px 60px;
+            max-width: 1400px;
+            margin: 0 auto;
         }
 
         .section-title {
@@ -164,30 +166,120 @@
             margin-bottom: 30px;
         }
 
-        .episodes-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
-            gap: 10px;
+        .episodes-list {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
         }
 
-        .episodes-grid a {
+        .episode-card {
+            background: #2f2f2f;
+            border-radius: 8px;
+            overflow: hidden;
+            display: flex;
+            cursor: pointer;
+            transition: transform 0.3s, box-shadow 0.3s, background 0.3s;
+            text-decoration: none;
+            color: inherit;
+        }
+
+        .episode-card:hover {
+            transform: translateX(10px);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6);
+            background: #3a3a3a;
+        }
+
+        .episode-thumbnail {
+            width: 280px;
+            height: 160px;
+            flex-shrink: 0;
+            background-size: cover;
+            background-position: center;
+            background-color: #1a1a1a;
             display: flex;
             align-items: center;
             justify-content: center;
-            min-height: 48px;
-            padding: 10px 12px;
-            border-radius: 4px;
-            background: #2f2f2f;
-            color: #fff;
-            text-decoration: none;
-            font-weight: 600;
-            transition: background-color 0.2s, transform 0.2s;
+            position: relative;
         }
 
-        .episodes-grid a:hover {
-            background: var(--hf-red, #E50914);
-            transform: translateY(-2px);
+        .episode-number-badge {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 5px 12px;
+            border-radius: 4px;
+            font-weight: 700;
+            font-size: 0.9rem;
+            backdrop-filter: blur(5px);
         }
+
+        .episode-tag {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(229, 9, 20, 0.85);
+            color: white;
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-weight: 700;
+            font-size: 0.75rem;
+            letter-spacing: 0.4px;
+        }
+
+        .play-icon {
+            width: 60px;
+            height: 60px;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transition: opacity 0.3s, transform 0.3s;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+        }
+
+        .episode-card:hover .play-icon {
+            opacity: 1;
+            transform: scale(1.1);
+        }
+
+        .play-icon svg {
+            width: 28px;
+            height: 28px;
+            margin-left: 3px;
+        }
+
+        .episode-content {
+            padding: 20px 25px;
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .episode-title {
+            font-size: 1.2rem;
+            font-weight: 600;
+            margin: 0 0 8px;
+            color: #fff;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .episode-meta {
+            display: flex;
+            gap: 15px;
+            color: #aaa;
+            font-size: 0.9rem;
+            flex-wrap: wrap;
+        }
+
+        .episode-meta .star { color: #ffd700; }
 
         .back-button {
             position: absolute;
@@ -222,6 +314,10 @@
             .section-title { font-size: 1.4rem; margin-bottom: 16px; }
             .info-row { flex-direction: column; gap: 4px; }
             .back-button { top: 76px; left: 16px; }
+            .episode-card { flex-direction: column; }
+            .episode-card:hover { transform: translateY(-5px); }
+            .episode-thumbnail { width: 100%; height: 180px; }
+            .episode-content { padding: 16px 18px; }
         }
     </style>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
@@ -346,11 +442,31 @@
         </div>
 
         {% if episodes > 1 %}
+        {% set ep_info = {} %}
+        {% for ep in episode_list %}{% if ep.number %}{% set _ = ep_info.update({ep.number: ep}) %}{% endif %}{% endfor %}
+        {% set thumb = anime.banner or anime.poster %}
         <div class="episodes-section">
-            <h2 class="section-title">Episodes</h2>
-            <div class="episodes-grid">
+            <h2 class="section-title">Episodes ({{ episodes }})</h2>
+            <div class="episodes-list">
                 {% for number in range(1, episodes + 1) %}
-                <a href="/watch/emnex/{{ anime.id }}/{{ number }}">EP {{ number }}</a>
+                {% set ep = ep_info.get(number) or {} %}
+                <a href="/watch/emnex/{{ anime.id }}/{{ number }}" class="episode-card">
+                    <div class="episode-thumbnail" {% if thumb %}style="background-image: linear-gradient(rgba(0,0,0,0.3), rgba(0,0,0,0.3)), url('{{ thumb }}');"{% endif %}>
+                        <div class="episode-number-badge">Episode {{ number }}</div>
+                        {% if ep.filler %}<div class="episode-tag">Filler</div>{% elif ep.recap %}<div class="episode-tag">Recap</div>{% endif %}
+                        <div class="play-icon">
+                            <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M8 5v14l11-7z" fill="black"/></svg>
+                        </div>
+                    </div>
+                    <div class="episode-content">
+                        <h3 class="episode-title">{{ ep.title or ('Episode ' ~ number) }}</h3>
+                        <div class="episode-meta">
+                            {% if anime.episode_duration %}<span>{{ anime.episode_duration }}m</span>{% endif %}
+                            {% if ep.aired %}<span>{{ ep.aired }}</span>{% endif %}
+                            {% if ep.score %}<span class="star">★ {{ '%.1f' % ep.score }}</span>{% endif %}
+                        </div>
+                    </div>
+                </a>
                 {% endfor %}
             </div>
         </div>
