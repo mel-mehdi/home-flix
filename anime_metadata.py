@@ -3,6 +3,8 @@
 AniList and Kitsu provide catalog/episode metadata, not playable media. Their
 records do not prove that Arabic audio or subtitles are available.
 """
+import html
+import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -32,10 +34,12 @@ def _anilist_search_query() -> str:
           status
           seasonYear
           episodes
+          duration
           popularity
           averageScore
           genres
           isAdult
+          description(asHtml: false)
           title { romaji english native }
           coverImage { large extraLarge }
           bannerImage
@@ -113,7 +117,8 @@ class AniListClient:
         query = '''
         query AnimeById($id: Int) {
           Media(id: $id, type: ANIME) {
-            id idMal format status seasonYear episodes popularity averageScore genres isAdult
+            id idMal format status seasonYear episodes duration popularity averageScore genres isAdult
+            description(asHtml: false)
             title { romaji english native }
             coverImage { large extraLarge }
             bannerImage
@@ -417,9 +422,11 @@ def _normalize_anilist_media(item: Dict[str, Any]) -> Dict[str, Any]:
         'status': item.get('status'),
         'year': item.get('seasonYear'),
         'episodes': item.get('episodes'),
+        'episode_duration': item.get('duration'),
         'popularity': item.get('popularity'),
         'average_score': item.get('averageScore'),
         'genres': item.get('genres') or [],
+        'description': _clean_anilist_description(item.get('description')),
         'poster': cover.get('extraLarge') or cover.get('large'),
         'banner': item.get('bannerImage'),
         'url': item.get('siteUrl'),
@@ -432,6 +439,21 @@ def _normalize_anilist_media(item: Dict[str, Any]) -> Dict[str, Any]:
         'providers': ['anilist'],
         'provider_ids': {'anilist': item.get('id')},
     }
+
+
+_ANILIST_TAG = re.compile(r'<[^>]+>')
+_ANILIST_SOURCE_NOTE = re.compile(r'\(\s*source\s*:[^)]*\)', re.IGNORECASE)
+
+
+def _clean_anilist_description(text: Optional[str]) -> str:
+    """Flatten AniList's HTML description to a readable plain-text synopsis."""
+    if not text:
+        return ''
+    text = text.replace('<br>', '\n').replace('<br/>', '\n').replace('<br />', '\n')
+    text = _ANILIST_TAG.sub('', text)
+    text = html.unescape(text)
+    text = _ANILIST_SOURCE_NOTE.sub('', text)
+    return re.sub(r'\n{3,}', '\n\n', text).strip()
 
 
 def _unknown_language_availability() -> Dict[str, str]:
