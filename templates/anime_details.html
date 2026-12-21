@@ -6,228 +6,326 @@
     <title>{{ anime.canonical_title }} - HOME FLIX</title>
     <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/css/index.css?v={{ asset_version }}">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/css/theme.css?v={{ asset_version }}">
+    <link rel="stylesheet" href="/css/modal.css?v={{ asset_version }}">
+    <link rel="stylesheet" href="/css/watch-mark.css?v={{ asset_version }}">
+    <link rel="stylesheet" href="/css/details-extras.css?v={{ asset_version }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <style>
-        body { background: var(--hf-bg); }
+        .series-details-page {
+            background: #141414;
+            color: white;
+            min-height: 100vh;
+            padding-top: 70px;
+        }
 
-        .anime-hero {
+        .series-hero {
             position: relative;
-            min-height: min(78vh, 760px);
-            padding: 140px clamp(16px, 4vw, 64px) 56px;
+            height: 70vh;
+            background-size: cover;
+            background-position: center;
+            display: flex;
+            align-items: flex-end;
+            padding: 60px;
             {% if anime.banner %}
-            background: linear-gradient(180deg, rgba(8,8,8,0.55) 0%, rgba(8,8,8,0.75) 55%, var(--hf-bg) 100%),
-                        url('{{ anime.banner }}') center/cover no-repeat;
+            background: linear-gradient(to top, rgba(8, 8, 8, 0.35) 0%, rgba(8, 8, 8, 0.1) 100%),
+                        url('{{ anime.banner }}') center/cover;
+            {% elif anime.poster %}
+            background: linear-gradient(to top, rgba(8, 8, 8, 0.65) 0%, rgba(8, 8, 8, 0.35) 100%),
+                        url('{{ anime.poster }}') center/cover;
             {% else %}
-            background: radial-gradient(1200px 500px at 15% 10%, rgba(229,9,20,0.18), transparent 60%),
-                        var(--hf-bg);
+            background: radial-gradient(1200px 500px at 15% 10%, rgba(229,9,20,0.18), transparent 60%), #141414;
             {% endif %}
         }
 
-        .anime-hero-inner {
-            display: flex;
-            gap: clamp(20px, 3.5vw, 48px);
-            align-items: flex-end;
-            max-width: 1240px;
-            margin: 0 auto;
+        .series-hero-content {
+            max-width: 800px;
+            z-index: 2;
         }
 
-        .anime-poster {
-            width: clamp(180px, 22vw, 260px);
-            flex-shrink: 0;
-            border-radius: var(--hf-radius);
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
-        }
-
-        .anime-head { flex: 1; min-width: 0; }
-
-        .anime-title {
-            font-family: var(--hf-font-display);
-            font-size: clamp(2rem, 4.2vw, 3.6rem);
-            font-weight: 800;
-            line-height: 1.05;
-            margin: 0 0 6px;
-            text-shadow: 0 2px 10px rgba(0,0,0,0.65);
-        }
-
-        .anime-native {
-            color: var(--hf-text-2);
-            font-size: 1.05rem;
-            margin: 0 0 18px;
-        }
-
-        .anime-meta {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 10px 16px;
-            align-items: center;
-            margin-bottom: 18px;
-            color: var(--hf-text);
-            font-size: 0.95rem;
-        }
-
-        .anime-meta .dot { color: var(--hf-text-2); }
-        .anime-meta .score { color: #f5c518; font-weight: 700; }
-
-        .anime-genres {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
+        .series-title-main {
+            font-size: 3.5rem;
+            font-weight: 700;
             margin-bottom: 20px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
         }
 
-        .anime-genres span {
-            background: rgba(255, 255, 255, 0.08);
-            border: 1px solid var(--hf-line);
-            padding: 5px 12px;
-            border-radius: 999px;
-            font-size: 0.85rem;
-            color: var(--hf-text);
+        .series-native-title {
+            color: #ddd;
+            font-size: 1.1rem;
+            margin: -12px 0 20px;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
         }
 
-        .anime-synopsis {
-            max-width: 820px;
-            color: var(--hf-text);
-            font-size: 1rem;
-            line-height: 1.65;
-            margin: 0 0 24px;
+        .series-meta {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            margin-bottom: 20px;
+            font-size: 1.1rem;
+            flex-wrap: wrap;
+        }
+
+        .match-score {
+            color: #46d369;
+            font-weight: 700;
+        }
+
+        .rating-badge {
+            border: 1px solid #ddd;
+            padding: 2px 8px;
+            font-size: 0.9rem;
+        }
+
+        .series-overview {
+            font-size: 1.1rem;
+            line-height: 1.6;
+            margin-bottom: 30px;
+            max-width: 700px;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
             white-space: pre-line;
         }
 
-        .anime-synopsis-empty {
-            color: var(--hf-text-2);
-            font-style: italic;
-            margin: 0 0 24px;
-        }
-
-        .anime-actions {
+        .series-action-buttons {
             display: flex;
+            gap: 15px;
+            margin-bottom: 20px;
             flex-wrap: wrap;
-            gap: 12px;
         }
 
-        .anime-actions .btn { text-decoration: none; }
-
-        .anime-episodes-section {
-            max-width: 1240px;
-            margin: 40px auto 80px;
-            padding: 0 clamp(16px, 4vw, 64px);
+        .btn-play, .btn-add-list {
+            padding: 12px 30px;
+            border: none;
+            border-radius: 4px;
+            font-size: 1.1rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            transition: all 0.3s;
+            text-decoration: none;
         }
 
-        .anime-episodes-section h2 {
-            font-family: var(--hf-font-display);
-            font-size: 1.6rem;
-            margin: 0 0 18px;
+        .btn-play {
+            background: white;
+            color: black;
         }
 
-        .anime-episodes {
+        .btn-play:hover {
+            background: rgba(255, 255, 255, 0.75);
+        }
+
+        .btn-add-list {
+            background: rgba(42, 42, 42, 0.6);
+            color: white;
+            border: 2px solid rgba(255, 255, 255, 0.5);
+        }
+
+        .btn-add-list:hover {
+            border-color: white;
+        }
+
+        .series-info-section {
+            padding: 40px 60px;
+        }
+
+        .info-row {
+            display: flex;
+            gap: 30px;
+            margin-bottom: 20px;
+        }
+
+        .info-label {
+            color: #777;
+            min-width: 120px;
+            font-weight: 600;
+        }
+
+        .info-value { color: white; }
+
+        .genre-tag {
+            display: inline-block;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 4px 12px;
+            border-radius: 4px;
+            margin-right: 8px;
+            margin-bottom: 8px;
+            font-size: 0.9rem;
+        }
+
+        .episodes-section {
+            padding: 0 60px 60px;
+        }
+
+        .section-title {
+            font-size: 2rem;
+            font-weight: 700;
+            margin-bottom: 30px;
+        }
+
+        .episodes-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
             gap: 10px;
         }
 
-        .anime-episodes a {
+        .episodes-grid a {
             display: flex;
             align-items: center;
             justify-content: center;
-            min-height: 44px;
-            padding: 8px 10px;
-            border-radius: var(--hf-radius-sm);
-            background: rgba(255, 255, 255, 0.06);
-            border: 1px solid var(--hf-line);
-            color: var(--hf-text);
-            font-weight: 600;
+            min-height: 48px;
+            padding: 10px 12px;
+            border-radius: 4px;
+            background: #2f2f2f;
+            color: #fff;
             text-decoration: none;
-            transition: background-color 0.15s var(--hf-ease), border-color 0.15s var(--hf-ease),
-                        transform 0.15s var(--hf-ease);
+            font-weight: 600;
+            transition: background-color 0.2s, transform 0.2s;
         }
 
-        .anime-episodes a:hover {
-            background: var(--hf-red);
-            border-color: var(--hf-red);
-            transform: translateY(-1px);
+        .episodes-grid a:hover {
+            background: var(--hf-red, #E50914);
+            transform: translateY(-2px);
         }
 
-        @media (max-width: 720px) {
-            .anime-hero {
-                padding: 110px 16px 40px;
-                min-height: 0;
-            }
-            .anime-hero-inner {
-                flex-direction: column;
-                align-items: flex-start;
-                gap: 20px;
-            }
-            .anime-poster { width: 160px; }
+        .back-button {
+            position: absolute;
+            top: 80px;
+            left: 30px;
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            z-index: 100;
+            transition: background 0.3s;
+        }
+
+        .back-button:hover { background: rgba(0, 0, 0, 0.9); }
+
+        @media (max-width: 768px) {
+            .series-hero { height: auto; min-height: 60vh; padding: 130px 16px 24px; }
+            .series-title-main { font-size: 2rem; margin-bottom: 12px; }
+            .series-native-title { font-size: 0.95rem; margin: -6px 0 14px; }
+            .series-meta { gap: 10px; font-size: 0.95rem; }
+            .series-overview { font-size: 0.95rem; margin-bottom: 20px; }
+            .btn-play, .btn-add-list { padding: 10px 16px; font-size: 1rem; }
+            .series-info-section { padding: 24px 16px; }
+            .episodes-section { padding: 0 16px 32px; }
+            .section-title { font-size: 1.4rem; margin-bottom: 16px; }
+            .info-row { flex-direction: column; gap: 4px; }
+            .back-button { top: 76px; left: 16px; }
         }
     </style>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/theme.css?v={{ asset_version }}">
 </head>
 <body>
-    {% with active='anime', solid=True %}{% include '_subpage_nav.html' %}{% endwith %}
+    {% with active='anime' %}{% include '_subpage_nav.html' %}{% endwith %}
 
-    <section class="anime-hero">
-        <div class="anime-hero-inner">
-            {% if anime.poster %}
-            <img class="anime-poster" src="{{ anime.poster }}" alt="{{ anime.canonical_title }} poster">
-            {% endif %}
-            <div class="anime-head">
-                <h1 class="anime-title">{{ anime.canonical_title }}</h1>
+    <button class="back-button" onclick="window.history.back()">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z" fill="currentColor"/>
+        </svg>
+        Back
+    </button>
+
+    <div class="series-details-page">
+        <div class="series-hero">
+            <div class="series-hero-content">
+                <h1 class="series-title-main">{{ anime.canonical_title }}</h1>
                 {% if anime.title.native and anime.title.native != anime.canonical_title %}
-                <p class="anime-native">{{ anime.title.native }}</p>
+                <p class="series-native-title">{{ anime.title.native }}</p>
                 {% endif %}
 
-                <div class="anime-meta">
-                    {% if anime.format %}<span>{{ 'Movie' if anime.format == 'MOVIE' else anime.format|replace('_', ' ')|title }}</span>{% endif %}
-                    {% if anime.year %}<span class="dot">·</span><span>{{ anime.year }}</span>{% endif %}
+                <div class="series-meta">
+                    {% if anime.average_score %}
+                    <span class="match-score">{{ anime.average_score }}% Match</span>
+                    {% endif %}
+                    {% if anime.year %}<span>{{ anime.year }}</span>{% endif %}
+                    {% if anime.format %}
+                    <span class="rating-badge">{{ 'Movie' if anime.format == 'MOVIE' else anime.format|replace('_', ' ')|title }}</span>
+                    {% endif %}
                     {% if anime.episodes and anime.format != 'MOVIE' %}
-                    <span class="dot">·</span><span>{{ anime.episodes }} episode{{ '' if anime.episodes == 1 else 's' }}</span>
+                    <span>{{ anime.episodes }} Episode{{ '' if anime.episodes == 1 else 's' }}</span>
                     {% endif %}
                     {% if anime.episode_duration %}
-                    <span class="dot">·</span><span>{{ anime.episode_duration }} min{{ ' / ep' if anime.format != 'MOVIE' else '' }}</span>
+                    <span>{{ anime.episode_duration }} min{{ ' / ep' if anime.format != 'MOVIE' else '' }}</span>
                     {% endif %}
-                    {% if anime.average_score %}
-                    <span class="dot">·</span><span class="score">★ {{ '%.1f' % (anime.average_score / 10) }}</span>
-                    {% endif %}
+                    <span class="genre-tag">HD</span>
                 </div>
-
-                {% if anime.genres %}
-                <div class="anime-genres">
-                    {% for genre in anime.genres %}<span>{{ genre }}</span>{% endfor %}
-                </div>
-                {% endif %}
 
                 {% if anime.description %}
-                <p class="anime-synopsis">{{ anime.description }}</p>
-                {% else %}
-                <p class="anime-synopsis-empty">No synopsis available yet.</p>
+                <p class="series-overview">{{ anime.description }}</p>
                 {% endif %}
 
-                <div class="anime-actions">
-                    <a href="/watch/emnex/{{ anime.id }}/1" class="btn btn-primary">
-                        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-                        {{ 'Watch Movie' if anime.format == 'MOVIE' else 'Play Episode 1' }}
+                <div class="series-action-buttons">
+                    <a href="/watch/emnex/{{ anime.id }}/1" class="btn-play">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M8 5v14l11-7z" fill="currentColor"/>
+                        </svg>
+                        {{ 'Play' if anime.format == 'MOVIE' else 'Play Episode 1' }}
                     </a>
                     {% if anime.url %}
-                    <a href="{{ anime.url }}" target="_blank" rel="noopener" class="btn btn-secondary">
+                    <a href="{{ anime.url }}" target="_blank" rel="noopener" class="btn-add-list">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M14 3h7v7h-2V6.41l-9.29 9.3-1.42-1.42 9.3-9.29H14V3zM5 5h5v2H7v10h10v-3h2v5H5V5z" fill="currentColor"/>
+                        </svg>
                         View on AniList
                     </a>
                     {% endif %}
                 </div>
             </div>
         </div>
-    </section>
 
-    {% if episodes > 1 %}
-    <section class="anime-episodes-section">
-        <h2>Episodes</h2>
-        <div class="anime-episodes">
-            {% for number in range(1, episodes + 1) %}
-            <a href="/watch/emnex/{{ anime.id }}/{{ number }}">EP {{ number }}</a>
-            {% endfor %}
+        <div class="series-info-section">
+            {% if anime.genres %}
+            <div class="info-row">
+                <div class="info-label">Genres:</div>
+                <div class="info-value">
+                    {% for genre in anime.genres %}<span class="genre-tag">{{ genre }}</span>{% endfor %}
+                </div>
+            </div>
+            {% endif %}
+            {% if anime.status %}
+            <div class="info-row">
+                <div class="info-label">Status:</div>
+                <div class="info-value">{{ anime.status|replace('_', ' ')|title }}</div>
+            </div>
+            {% endif %}
+            <div class="info-row">
+                <div class="info-label">Source:</div>
+                <div class="info-value">AniList</div>
+            </div>
         </div>
-    </section>
-    {% endif %}
 
+        {% if episodes > 1 %}
+        <div class="episodes-section">
+            <h2 class="section-title">Episodes</h2>
+            <div class="episodes-grid">
+                {% for number in range(1, episodes + 1) %}
+                <a href="/watch/emnex/{{ anime.id }}/{{ number }}">EP {{ number }}</a>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <script src="/static/js/netflix.js?v={{ asset_version }}"></script>
     <script src="/static/js/ui-components.js?v={{ asset_version }}"></script>
+    <script>
+        window.addEventListener('scroll', function() {
+            const navbar = document.getElementById('navbar');
+            if (!navbar) return;
+            navbar.style.background = window.scrollY > 50 ? 'rgba(20, 20, 20, 0.95)' : 'transparent';
+        });
+    </script>
 </body>
 </html>
