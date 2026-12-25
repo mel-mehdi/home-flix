@@ -497,19 +497,25 @@
         // the episode (Arabic files from SubDL/OpenSubtitles). Positive = later. Not saved.
         const OFFSETS = [-5, -3, -2, -1, -0.5, 0, 0.5, 1, 2, 3, 5];
         let subtitleOffset = 0;
+        // The English dub's video can start later than the Japanese one the subtitles are timed
+        // for (an extra logo). Added on top of Timing; see "Dub timing" below.
+        // files / stream / skip: seconds for downloaded files, the stream's own tracks, Skip buttons
+        let dubShift = { files: 0, stream: 0, skip: 0 };
         function offsetLabel(seconds) {
             if (!seconds) return 'Normal';
             return `${seconds > 0 ? '+' : '−'}${Math.abs(seconds)} s ${seconds > 0 ? '(later)' : '(earlier)'}`;
         }
         function applyOffset() {
             for (const track of video.textTracks) {
-                const delta = subtitleOffset - (track.homeflixOffset || 0);
+                const wanted = subtitleOffset + (track.homeflixFile ? dubShift.files : dubShift.stream);
+                const delta = wanted - (track.homeflixOffset || 0);
                 if (!delta || !track.cues || !track.cues.length) continue;
-                for (const cue of track.cues) {
+                // A copy: the browser re-sorts the live list as lines move, which would skip some
+                for (const cue of [...track.cues]) {
                     cue.startTime += delta;
                     cue.endTime += delta;
                 }
-                track.homeflixOffset = subtitleOffset;
+                track.homeflixOffset = wanted;
             }
         }
         function setOffset(seconds) {
@@ -576,6 +582,8 @@
             el.label = track.label;
             el.srclang = 'ar';
             el.src = track.url;
+            // A translation keeps the timing of the stream's own English track it was made from
+            el.track.homeflixFile = !(track.source === 'deepl' && arabicLookup.en);
             watchTrackLoad(el);
             video.append(el);
         }
@@ -1018,15 +1026,117 @@
             $('message').hidden = false;
         }
 
+        // ---- Dub timing ---------------------------------------------------------------------
+        // Subtitles are timed for the Japanese video. When the dub's length differs, the extra
+        // seconds are either at the start (every line is off by that much) or at the end (nothing
+        // to fix). The pictures tell: the dub's current one is compared with the Japanese video's,
+        // at the same second and moved by the difference. The answer is kept in this browser, so
+        // an episode costs at most one EmnexAnime call (they count against a monthly quota).
+        const DUB_KEY = 'homeflix:dub-timing';
+        const dubKey = `${anilistId}/${episodeNumber}/${currentProvider}`;
+        const pause = ms => new Promise(done => setTimeout(done, ms));
+
+        function useDubShift(shift) {
+            dubShift = shift;
+            applyOffset();
+        }
+        const canvas = Object.assign(document.createElement('canvas'), { width: 32, height: 18 })
+            .getContext('2d', { willReadFrequently: true });
+        function picture(source) {
+            canvas.drawImage(source, 0, 0, 32, 18);
+            const pixels = canvas.getImageData(0, 0, 32, 18).data;
+            return pixels.filter((_, i) => i % 4 !== 3);  // without the alpha channel
+        }
+        function difference(a, b) {
+            return a.reduce((sum, value, i) => sum + Math.abs(value - b[i]), 0) / a.length;
+        }
+        function once(target, event, timeout = 15000) {
+            return new Promise((done, fail) => {
+                target.addEventListener(event, done, { once: true });
+                setTimeout(() => fail(new Error(`no ${event}`)), timeout);
+            });
+        }
+        async function pictureAt(source, seconds) {
+            const seeked = once(source, 'seeked');
+            source.currentTime = seconds;
+            await seeked;
+            return picture(source);
+        }
+        // Seconds the dub is behind the Japanese video, 0 when it isn't, null when unclear
+        async function measureShift(japaneseUrl) {
+            const japanese = document.createElement('video');
+            japanese.muted = true;
+            const loader = new Hls({ startLevel: 0, maxBufferLength: 5 });
+            try {
+                const ready = once(japanese, 'loadeddata');
+                loader.on(Hls.Events.MANIFEST_PARSED, () => { loader.autoLevelCapping = 0; });  // smallest picture
+                loader.loadSource(japaneseUrl);
+                loader.attachMedia(japanese);
+                await ready;
+                while (!Number.isFinite(video.duration)) await pause(500);
+                const gap = video.duration - japanese.duration;
+                if (Math.abs(gap) < 0.4) return 0;
+                if (Math.abs(gap) > 30) return null;  // another cut of the episode
+                let votes = 0, lastTime = -10;
+                for (let tries = 0; tries < 8;) {
+                    const time = video.currentTime;
+                    if (video.readyState < 2 || video.seeking || Math.abs(time - lastTime) < 2
+                        || time - gap < 0.5 || time > japanese.duration - 1) { await pause(500); continue; }
+                    tries += 1;
+                    lastTime = time;
+                    const now = picture(video);
+                    const same = difference(now, await pictureAt(japanese, time));
+                    const moved = difference(now, await pictureAt(japanese, time - gap));
+                    if (moved < 12 && same > 2 * moved + 4) votes += 1;
+                    else if (same < 12 && moved > 2 * same + 4) votes -= 1;
+                    if (Math.abs(votes) === 2) return votes > 0 ? gap : 0;
+                }
+                return null;
+            } finally {
+                loader.destroy();
+            }
+        }
+        async function firstLine(url) {
+            const text = await fetch(url).then(r => (r.ok ? r.text() : ''));
+            return (text.match(/^.*-->.*$/m) || [''])[0].trim();
+        }
+        // A server may give the dub its own subtitle files, already timed for it
+        async function streamTracksAreJapanese(japaneseTracks) {
+            for (const el of video.querySelectorAll('track')) {
+                const other = !el.track.homeflixFile && japaneseTracks.find(t => t.lang === el.label && t.url);
+                if (!other) continue;
+                return other.url === el.src || await firstLine(other.url) === await firstLine(el.src);
+            }
+            return false;
+        }
+        async function fixDubTiming() {
+            const known = loadSetting(DUB_KEY, {});
+            if (known[dubKey]) { useDubShift(known[dubKey]); return; }
+            const query = new URLSearchParams({ type: 'sub', provider: currentProvider });
+            const response = await fetch(`/api/emnex/sources/${anilistId}/${episodeNumber}?${query}`);
+            const japanese = response.ok ? await response.json() : {};
+            if (!japanese.hls || japanese.type === 'dub') return;
+            const gap = await measureShift(japanese.hls);
+            if (gap === null) return;
+            const sameSkips = JSON.stringify([japanese.intro || {}, japanese.outro || {}]) === JSON.stringify([intro, outro]);
+            const shift = { files: gap, stream: gap && await streamTracksAreJapanese(japanese.subtitles || []) ? gap : 0,
+                            skip: sameSkips ? gap : 0 };
+            saveSetting(DUB_KEY, { ...loadSetting(DUB_KEY, {}), [dubKey]: shift });
+            useDubShift(shift);
+        }
+        if (currentType === 'dub' && anilistId && episodeNumber && hls) {
+            fixDubTiming().catch(e => console.warn('Dub timing not checked:', e));
+        }
+
         video.addEventListener('timeupdate', () => {
-            const time = video.currentTime;
+            const time = video.currentTime - dubShift.skip;
             const canSkipIntro = intro.start != null && intro.end != null &&
                 time >= intro.start && time < intro.end;
             const canSkipOutro = outro.start != null && outro.end != null &&
                 time >= outro.start && time < outro.end;
             if (canSkipIntro || canSkipOutro) {
                 skipButton.textContent = canSkipIntro ? 'Skip Intro' : 'Skip Credits';
-                skipButton.dataset.target = canSkipIntro ? intro.end : outro.end;
+                skipButton.dataset.target = (canSkipIntro ? intro.end : outro.end) + dubShift.skip;
                 skipButton.style.display = 'block';
             } else {
                 skipButton.style.display = 'none';
