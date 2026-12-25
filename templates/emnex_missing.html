@@ -10,12 +10,36 @@
         body { display: grid; place-items: center; padding: 16px; box-sizing: border-box; text-align: center; }
         p { max-width: 420px; margin: 0; }
         .hint { margin-top: 8px; color: #aaa; font-size: 13px; }
+        button { margin-top: 20px; padding: 10px 24px; border: 0; border-radius: 4px; background: #fff; color: #000;
+                 font: 600 15px/1.5 Inter, system-ui, sans-serif; cursor: pointer; }
+        button:hover, button:focus-visible { background: #ccc; }
     </style>
 </head>
 <body>
     <div>
+        {% if reason == 'limit' %}
+        <p>Source 1 (EmnexAnime) has reached its request limit.</p>
+        <p class="hint">No anime can play on it until the limit resets. You can pick another source from the Source menu at the top right.</p>
+        {% elif reason == 'down' %}
+        <p>Source 1 (EmnexAnime) isn't answering right now.</p>
+        <p class="hint">Try again in a few minutes, or pick another source from the Source menu at the top right.</p>
+        {% else %}
         <p>This episode isn't available on Source 1 (EmnexAnime).</p>
-        <p class="hint" id="hint">Pick another source from the Source menu at the top right.</p>
+        <p class="hint">Pick another source from the Source menu at the top right.</p>
+        {% endif %}
+        <button type="button" id="nextSource" hidden>Play Source 2</button>
     </div>
+    <script>
+        // Inside HomeFlix's player: the same as picking Source 2 in its Source menu
+        let option = null;
+        try {
+            if (window.parent !== window) option = window.parent.document.querySelector('.source-option[data-index="1"]');
+        } catch (e) { /* opened inside another site */ }
+        if (option) {
+            const button = document.getElementById('nextSource');
+            button.hidden = false;
+            button.addEventListener('click', () => option.click());
+        }
+    </script>
 </body>
 </html>

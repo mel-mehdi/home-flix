@@ -614,7 +614,18 @@ def _emnex_unavailable(exc: EmnexAnimeError):
     """Source 1 has no stream (episode missing, or EmnexAnime down): a page asking the
     viewer to pick another source, instead of a raw error"""
     logger.warning("EmnexAnime stream unavailable: %s", exc)
-    return render_template('emnex_missing.html'), 502
+    return _emnex_missing_page(502)
+
+
+def _emnex_missing_page(status: int):
+    """Says why Source 1 can't play: its request limit is reached, it is down, or it
+    really doesn't have the episode"""
+    breaker = source_health.emnex_breaker
+    if breaker.is_paused() and 'quota' in breaker.reason:
+        return render_template('emnex_missing.html', reason='limit'), 503
+    if breaker.failures:  # its last answer was an outage, not "not found"
+        return render_template('emnex_missing.html', reason='down'), 503
+    return render_template('emnex_missing.html', reason='missing'), status
 
 
 @app.route('/api/emnex/<path:endpoint>')
@@ -950,7 +961,7 @@ def watch_emnex_tmdb(kind, tmdb_id, season, episode):
         logger.warning("EmnexAnime lookup failed for TMDB %s %s S%sE%s: %s", kind, tmdb_id, season, episode, exc)
         match = None
     if not match:
-        return render_template('emnex_missing.html'), 404
+        return _emnex_missing_page(404)
     anilist_id, episode_number = match
     # The TMDB title and episode go along: subtitle sites search by them (Arabic subtitles)
     query = request.args.to_dict()
