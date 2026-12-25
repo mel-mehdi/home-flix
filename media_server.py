@@ -708,7 +708,7 @@ def watch_emnex_episode(anilist_id, episode_number):
         anilist_id=anilist_id,
         episode_number=episode_number,
         next_episode_url=next_episode_url,
-        # For finding Arabic subtitles when the stream has none (/api/subtitles/arabic)
+        # For the Arabic versions besides the stream's own (/api/subtitles/arabic)
         arabic_lookup=_arabic_lookup_params(source.get('subtitles') or []),
     )
 
@@ -723,10 +723,9 @@ def _emnex_episode_label(episode_number: int) -> str:
 
 
 def _arabic_lookup_params(subtitles: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """What the player sends to /api/subtitles/arabic, or None when there is nothing to look up:
-    the stream already has Arabic, or the TMDB title is unknown (Source 1 opened directly)."""
-    if any((s.get('lang') or '').lower().startswith('arabic') for s in subtitles):
-        return None
+    """What the player sends to /api/subtitles/arabic, or None when the TMDB title is
+    unknown (Source 1 opened directly). A stream with its own Arabic gets them too: the other
+    versions are then offered next to it."""
     kind = request.args.get('kind')
     tmdb_id = request.args.get('tmdb', type=int)
     if kind not in ('tv', 'movie') or not tmdb_id:
@@ -755,7 +754,8 @@ def api_arabic_subtitles():
     Query: tmdb, kind (tv/movie), s and e for episodes (TMDB numbering), and en, the stream's
     English subtitle file to translate when no Arabic file exists (EmnexAnime addresses only).
     Optional: source=subdl|opensubtitles|deepl for that version only (picked in the player),
-    prefer=<source> to try that one first (the viewer's usual choice).
+    prefer=<source> to try that one first (the viewer's usual choice), list=1 to only list the
+    versions without fetching any (the stream already has Arabic).
     Returns {"track": {id, label, source, url} or null, "versions": [{source, label, state}]},
     state being loaded / available / none. Can take several seconds the first time for an
     episode; after that it is stored.
@@ -771,8 +771,10 @@ def api_arabic_subtitles():
         english = None  # only EmnexAnime's own subtitle files are fetched, never any other address
     ep = arabic_subtitles.Episode(kind=kind, tmdb_id=tmdb_id, season=season, episode=episode)
     try:
-        track = arabic_subtitles.find_arabic_track(ep, english, source=request.args.get('source'),
-                                                   prefer=request.args.get('prefer'))
+        track = None
+        if request.args.get('list') != '1':
+            track = arabic_subtitles.find_arabic_track(ep, english, source=request.args.get('source'),
+                                                       prefer=request.args.get('prefer'))
         versions = arabic_subtitles.versions(ep, english)
     except Exception as exc:  # a failed lookup must not break the player
         logger.warning("Arabic subtitle lookup failed for %s: %s", ep.key, exc)

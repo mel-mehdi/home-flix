@@ -558,11 +558,13 @@
         }
         video.addEventListener('loadedmetadata', showSubtitle, { once: true });
 
-        // ---- Arabic subtitles when the stream has none --------------------------------------
+        // ---- Arabic subtitles besides the stream's own --------------------------------------
         // HomeFlix looks for a file (SubDL, OpenSubtitles) or translates the English one (DeepL);
         // see arabic_subtitles.py. The first time for an episode this can take a few seconds.
         // Each source is its own Arabic version (SubDL, OpenSubtitles, auto-translated), listed in
         // Subtitles > Language. Stored versions are added at once; the others load when picked.
+        // When the stream has its own Arabic it stays the default, and nothing is fetched up front
+        // except the version the viewer usually picks.
         const arabicLookup = {{ (arabic_lookup or none)|tojson }};
         let arabicStatus = arabicLookup ? 'searching' : null;  // 'searching' | 'found' | 'none' | null
         let arabicVersions = [];  // [{source, label, state: loaded|available|loading|none, url?}]
@@ -605,7 +607,10 @@
         }
 
         if (arabicLookup) {
-            askArabic({ prefer: preferredSource() }).then(({ track, versions }) => {
+            const streamHasArabic = [...video.textTracks].some(isArabic);
+            const usual = preferredSource();
+            const request = !streamHasArabic ? { prefer: usual } : usual ? { source: usual } : { list: 1 };
+            askArabic(request).then(({ track, versions }) => {
                 arabicVersions = versions || [];
                 if (track) setVersionState(track.source, 'loaded');
                 arabicVersions.filter(v => v.state === 'loaded' && v.url).forEach(addArabicTrack);
