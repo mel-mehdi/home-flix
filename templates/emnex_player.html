@@ -664,8 +664,28 @@
             hls.currentLevel = stream.height === 'auto' ? -1 : hls.levels.findIndex(l => l.height === stream.height);
         }
 
-        // Servers and audio come from EmnexAnime; changing one reopens the episode at the same second
+        // Servers and audio come from EmnexAnime; changing one reopens the episode at the same second.
+        // Each list costs a request of its monthly quota, so it is only loaded when a menu needs it.
         let servers = [];
+        let serversState = anilistId && episodeNumber ? 'none' : 'loaded';  // none | loading | loaded | failed
+        function loadServers() {
+            if (serversState === 'loading' || serversState === 'loaded') return;
+            serversState = 'loading';
+            fetch(`/api/emnex/servers/${anilistId}/${episodeNumber}`)
+                .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+                .then(data => { servers = data.servers || []; serversState = 'loaded'; })
+                .catch(() => { serversState = 'failed'; })  // tried again the next time a menu opens
+                .then(() => {
+                    // Redrawing replaces the buttons: keep the keyboard on the panel it was on
+                    const panel = openPanel && $(PANELS[openPanel][0]);
+                    const hadFocus = panel && panel.contains(document.activeElement);
+                    refreshMenu();
+                    if (hadFocus && !panel.contains(document.activeElement)) {
+                        panel.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+                    }
+                });
+        }
+        const SERVERS_NOTE = { loading: 'Loading the other choices…', failed: "The other choices couldn't be loaded." };
         function switchStream(change) {
             const next = { provider: currentProvider, type: currentType, ...change };
             stream.provider = next.provider;
@@ -676,12 +696,6 @@
             params.set('type', next.type);
             params.set('startAt', Math.floor(video.currentTime || 0));
             location.replace(`${location.pathname}?${params}`);
-        }
-        if (anilistId && episodeNumber) {
-            fetch(`/api/emnex/servers/${anilistId}/${episodeNumber}`)
-                .then(r => (r.ok ? r.json() : { servers: [] }))
-                .then(data => { servers = data.servers || []; refreshMenu(); })
-                .catch(() => {});
         }
 
         // ---- Playback speed and picture in picture ----------------------------------------
@@ -724,13 +738,15 @@
             server: () => {
                 const providers = servers.length ? [...new Set(servers.map(s => s.provider))] : [currentProvider];
                 return { title: 'Server', back: 'quality', choices: providers.map(p => ({ label: p, checked: p === currentProvider,
-                         pick: p === currentProvider ? null : () => switchStream({ provider: p }) })) };
+                         pick: p === currentProvider ? null : () => switchStream({ provider: p }) })),
+                         note: SERVERS_NOTE[serversState] || '' };
             },
             audio: () => {
                 const types = servers.length ? servers.filter(s => s.provider === currentProvider).map(s => s.type) : [currentType];
                 return { title: 'Audio', back: 'quality', choices: ['sub', 'dub'].filter(t => types.includes(t)).map(t => ({
                          label: audioLabel(t), checked: t === currentType,
-                         pick: t === currentType ? null : () => switchStream({ type: t }) })) };
+                         pick: t === currentType ? null : () => switchStream({ type: t }) })),
+                         note: SERVERS_NOTE[serversState] || '' };
             },
             subtitles: () => ({ title: 'Subtitle appearance', back: 'main', rows: [
                 { label: 'Size', value: SIZES[subs.size][0], open: 'size' },
@@ -811,7 +827,10 @@
                 const items = (page.rows || []).map(row => {
                     const item = menuItem(row.label, row.value);
                     item.insertAdjacentHTML('beforeend', CHEVRON);
-                    item.addEventListener('click', () => showPage(row.open));
+                    item.addEventListener('click', () => {
+                        if (row.open === 'server' || row.open === 'audio') loadServers();
+                        showPage(row.open);
+                    });
                     return item;
                 });
                 for (const choice of page.choices || []) {
@@ -857,6 +876,7 @@
             closePanels();
             if (wasOpen) return;
             openPanel = name;
+            if (name === 'audio') loadServers();
             const [panelId, buttonId] = PANELS[name];
             $(panelId).hidden = false;
             $(buttonId).setAttribute('aria-expanded', 'true');
@@ -899,8 +919,9 @@
             const language = PAGES.language();
             $('audioList').replaceChildren(...audio.choices.map(c => choiceButton(c, refreshMenu)));
             $('subtitleList').replaceChildren(...language.choices.map(c => choiceButton(c, refreshMenu)));
-            $('audioNote').textContent = language.note || '';
-            $('audioNote').hidden = !language.note;
+            const note = [audio.note, language.note].filter(Boolean).join(' ');
+            $('audioNote').textContent = note;
+            $('audioNote').hidden = !note;
         }
 
         function renderSpeedPanel() {

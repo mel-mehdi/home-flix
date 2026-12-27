@@ -945,17 +945,21 @@ def _emnex_anime_match(tmdb_id, kind: str, season: int = 1, episode: int = 1):
     seasons = [s for s in details.get('seasons') or [] if s.get('season_number', 0) > 0]
     remaining = sum(s.get('episode_count') or 0 for s in seasons if s['season_number'] < season) + episode
     entry_id = first['id']
+    # AniList's search answer already has the first season's episode count
+    entry = first if first.get('provider') == 'anilist' else _anime_entry(entry_id)
     for _ in range(40):  # a long chain (One Piece is one entry; JoJo is nine)
-        entry = emnex_client.get(f"/api/anime/{entry_id}")
         if entry.get('status') == 'NOT_YET_RELEASED':
             return None
         count = entry.get('episodes')
         if not count or remaining <= count:  # no count = still airing, so it is the last entry
             return entry_id, remaining
         remaining -= count
+        if 'relations' not in entry:
+            entry = _anime_entry(entry_id)
         entry_id = _emnex_next_season(entry)
         if not entry_id:
             return None
+        entry = _anime_entry(entry_id)
     return None
 
 
@@ -977,6 +981,18 @@ def _nav_section(details: Dict[str, Any], default: str) -> str:
     return 'anime' if details and _is_anime(details) else default
 
 
+def _anime_entry(anilist_id: int) -> Dict[str, Any]:
+    """Episode count, status and sequels of an AniList entry. AniList is free; EmnexAnime counts
+    every call against its monthly quota, so it is only asked when AniList can't answer."""
+    try:
+        entry = anime_metadata_client.anilist.season_entry(anilist_id)
+        if entry:
+            return entry
+    except AnimeMetadataError as exc:
+        logger.info("AniList season lookup failed for %s: %s", anilist_id, exc)
+    return emnex_client.get(f"/api/anime/{anilist_id}")
+
+
 def _emnex_next_season(entry: Dict[str, Any], hops: int = 3) -> Optional[int]:
     """The next season after an AniList entry: its sequel, skipping films and specials
     in between (Demon Slayer: season 1 → Mugen Train film → Mugen Train TV arc)."""
@@ -987,7 +1003,7 @@ def _emnex_next_season(entry: Dict[str, Any], hops: int = 3) -> Optional[int]:
         if sequel.get('format') in _EMNEX_SERIES_FORMATS:
             return sequel['id']
         if hops > 0:
-            nxt = _emnex_next_season(emnex_client.get(f"/api/anime/{sequel['id']}"), hops - 1)
+            nxt = _emnex_next_season(_anime_entry(sequel['id']), hops - 1)
             if nxt:
                 return nxt
     return None
@@ -996,7 +1012,7 @@ def _emnex_next_season(entry: Dict[str, Any], hops: int = 3) -> Optional[int]:
 def add_emnex_source(embed_sources: List[str], tmdb_id, kind: str, season: int = 1, episode: int = 1) -> List[str]:
     """Puts the EmnexAnime HLS player first in an anime's source list; other titles are unchanged.
 
-    Finding the AniList entry can take several EmnexAnime calls (one per season for a long
+    Finding the AniList entry can take several AniList calls (one per season for a long
     show), so it happens when Source 1 loads (/watch/emnex/tmdb/...), not here: the player
     page opens at once. The address is relative, so it keeps the page's own https.
     """

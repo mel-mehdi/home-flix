@@ -145,6 +145,51 @@ class AniListClient:
         except (requests.RequestException, ValueError) as exc:
             raise AnimeMetadataError('AniList lookup failed') from exc
 
+    def season_entry(self, anilist_id: int) -> Optional[Dict[str, Any]]:
+        """Episode count, status and related anime of one entry, to walk from season to season.
+
+        Same field names as EmnexAnime's /api/anime/<id>, which costs a request of its quota.
+        """
+        cache_key = f'season:{anilist_id}'
+        cached = cache_manager.get('anilist', cache_key, 6 * 3600)
+        if cached is not None:
+            return cached
+        query = '''
+        query SeasonEntry($id: Int) {
+          Media(id: $id, type: ANIME) {
+            id status episodes
+            relations { edges { relationType(version: 2)
+                                node { id type format seasonYear startDate { year } } } }
+          }
+        }
+        '''
+        try:
+            response = requests.post(
+                api_config.ANILIST_GRAPHQL_URL,
+                json={'query': query, 'variables': {'id': anilist_id}},
+                timeout=self.timeout,
+            )
+            response.raise_for_status()
+            media = (response.json().get('data') or {}).get('Media')
+        except (requests.RequestException, ValueError) as exc:
+            raise AnimeMetadataError('AniList season lookup failed') from exc
+        if not media:
+            return None
+        entry = {
+            'id': media.get('id'),
+            'status': media.get('status'),
+            'episodes': media.get('episodes'),
+            'relations': [{
+                'relation': edge.get('relationType'),
+                'id': node.get('id'),
+                'format': node.get('format'),
+                'year': node.get('seasonYear') or (node.get('startDate') or {}).get('year'),
+            } for edge in (media.get('relations') or {}).get('edges') or []
+                for node in [edge.get('node') or {}] if node.get('type') == 'ANIME'],
+        }
+        cache_manager.set('anilist', cache_key, entry)
+        return entry
+
 
 class KitsuClient:
     def __init__(self, timeout: int = 10) -> None:
