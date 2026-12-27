@@ -17,7 +17,7 @@ if hasattr(sys.stdout, 'reconfigure'):
 from database import init_db, tmdb_poster_url, tmdb_backdrop_url
 from db_service import DatabaseService
 from config import api_config, cache_config, server_config, pagination_config, get_embed_sources
-from utils import cache_manager, make_api_request, measure_time
+from utils import cache_manager, make_api_request, measure_time, normalize_title, title_similarity
 from anime_catalog import AnimeCatalog
 import anime_browse
 from emnex_api import EmnexAnimeClient, EmnexAnimeError
@@ -540,6 +540,20 @@ def _merge_search_results(preferred, additional):
     return merged
 
 
+def _typo_corrected_query(query: str, local_results: List[Dict[str, Any]]) -> str:
+    """Return the closest local title when the query is a misspelling, else the query."""
+    normalized = normalize_title(query)
+    for item in local_results:
+        title = normalize_title(item.get('title') or '')
+        if title and (title == normalized or title.startswith(normalized) or normalized in title):
+            return query  # valid prefix/substring, not a typo
+    if local_results:
+        corrected = local_results[0].get('title')
+        if corrected:
+            return corrected
+    return query
+
+
 @app.route('/search')
 @measure_time
 def search():
@@ -560,8 +574,12 @@ def search():
 
         # Include external results even when a local exact match exists; sequels and
         # other related titles may not be present in the local catalog.
-        external_movies = search_tmdb_movies(query, page=page, limit=external_page_size)
-        external_series = search_tmdb_series(query, page=page, limit=external_page_size)
+        # If the query looks like a typo (local fuzzy hit that is not a prefix/substring
+        # of what was typed), ask TMDB once with the corrected title instead of the typo.
+        movie_query = _typo_corrected_query(query, local_movies)
+        series_query = _typo_corrected_query(query, local_series)
+        external_movies = search_tmdb_movies(movie_query, page=page, limit=external_page_size)
+        external_series = search_tmdb_series(series_query, page=page, limit=external_page_size)
         movies = _merge_search_results(external_movies, local_movies)
         series = _merge_search_results(external_series, local_series)
         has_next = any((
@@ -2595,10 +2613,11 @@ def search_suggestions():
                 'url': f"/series/{show.get('imdb_id')}"
             })
         
-        # Sort by relevance (title starts with query) and limit to 6 results
+        # Sort by relevance: starts-with first, then fuzzy similarity, then alphabetically
         suggestions.sort(key=lambda x: (
-            not (x['title'] or '').lower().startswith(query.lower()),  # Prioritize starts-with matches
-            (x['title'] or '').lower()  # Then alphabetically
+            not (x['title'] or '').lower().startswith(query.lower()),
+            -title_similarity(query, x['title'] or ''),
+            (x['title'] or '').lower()
         ))
         
         return jsonify({'results': suggestions[:6]})
