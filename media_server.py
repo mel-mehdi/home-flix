@@ -1170,7 +1170,10 @@ def watch_anipub_tmdb(kind, tmdb_id, season, episode):
     return render_template('anipub_player.html',
                            player_url=player_url,
                            title=request.args.get('title') or title,
-                           episode_label=f'Episode {episode}')
+                           episode_label=f'Episode {episode}',
+                           tmdb_id=tmdb_id if kind == 'tv' else None,
+                           season=season if kind == 'tv' else None,
+                           episode_number=episode)
 
 @app.route('/anime')
 @measure_time

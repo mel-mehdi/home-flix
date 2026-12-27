@@ -13,6 +13,13 @@
         .anipub-heading h1 { margin: 0; font-size: 1.35rem; }
         .anipub-heading p { margin: 6px 0 0; color: #aaa; }
         .anipub-frame { width: 100%; height: calc(100vh - 150px); min-height: 420px; border: 0; background: #000; }
+        .anipub-subtitles { padding: 8px 24px 0; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        .anipub-subtitles button, .anipub-subtitles a {
+            color: #fff; background: #2a2a2a; border: 1px solid #555; border-radius: 4px;
+            padding: 8px 12px; text-decoration: none; cursor: pointer; font: inherit;
+        }
+        .anipub-subtitles button:hover, .anipub-subtitles a:hover { background: #444; }
+        .anipub-subtitle-status { color: #bbb; font-size: 0.9rem; }
     </style>
 </head>
 <body>
@@ -22,7 +29,45 @@
             <h1>{{ title }}</h1>
             <p>{{ episode_label }} · AniPub</p>
         </header>
+        {% if tmdb_id and season and episode_number %}
+        <div class="anipub-subtitles">
+            <button type="button" id="loadArabicSubtitles">Arabic subtitles</button>
+            <a id="arabicSubtitleDownload" hidden download="Arabic.vtt">Download .vtt</a>
+            <span class="anipub-subtitle-status" id="arabicSubtitleStatus">
+                Cross-origin player: tracks cannot be injected into AniPub's iframe.
+            </span>
+        </div>
+        {% endif %}
         <iframe class="anipub-frame" src="{{ player_url }}" allow="fullscreen; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="no-referrer"></iframe>
     </main>
+    {% if tmdb_id and season and episode_number %}
+    <script>
+        document.getElementById('loadArabicSubtitles').addEventListener('click', async function() {
+            const status = document.getElementById('arabicSubtitleStatus');
+            const download = document.getElementById('arabicSubtitleDownload');
+            status.textContent = 'Looking for Arabic subtitles…';
+            download.hidden = true;
+            try {
+                const params = new URLSearchParams({
+                    tmdb: '{{ tmdb_id }}',
+                    kind: 'tv',
+                    s: '{{ season }}',
+                    e: '{{ episode_number }}'
+                });
+                const response = await fetch('/api/subtitles/arabic?' + params);
+                const data = await response.json();
+                if (!response.ok || !data.track) {
+                    status.textContent = 'No Arabic subtitle track is available for this episode.';
+                    return;
+                }
+                download.href = data.track.url;
+                download.hidden = false;
+                status.textContent = 'Arabic track found (' + (data.track.source || 'subtitle source') + ').';
+            } catch (error) {
+                status.textContent = 'Arabic subtitle lookup failed.';
+            }
+        });
+    </script>
+    {% endif %}
 </body>
 </html>
