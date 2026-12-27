@@ -9,6 +9,17 @@
         /* AniPub is a standalone player: never inherit the site's global navigation */
         #navbar, .navbar, nav, header, .subpage-nav, [id^="navbar"] { display: none !important; }
         .player-frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+        /* Arabic subtitles, over the video. Clicks go through to the player. */
+        .subtitles { position: fixed; z-index: 10; left: 5%; right: 5%; pointer-events: none; text-align: center;
+                     color: #fff; font: 600 1em/1.4 "Segoe UI", Tahoma, "Noto Sans Arabic", Arial, sans-serif;
+                     white-space: pre-line; text-shadow: 0 0 3px #000, 0 0 3px #000, 1px 1px 2px #000, 0 0 6px #000; }
+        .subtitles.size-s { font-size: min(3.6vh, 3.2vw); }
+        .subtitles.size-m { font-size: min(4.8vh, 4.2vw); }
+        .subtitles.size-l { font-size: min(6.2vh, 5.4vw); }
+        /* Above two English lines, also when the player moves them up to show its controls (px) */
+        .subtitles.at-raised { bottom: calc(80px + 17%); }
+        .subtitles.at-bottom { bottom: 9%; }
+        .subtitles.at-top { top: 11%; }
     </style>
 </head>
 <body>
@@ -16,6 +27,173 @@
          watch page (player.html) already shows back, title, fullscreen and source. -->
     <iframe id="playerFrame" class="player-frame" src="{{ player_url }}"
             allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-            allowfullscreen referrerpolicy="no-referrer"></iframe>
+            allowfullscreen referrerpolicy="{{ 'origin' if player_origin else 'no-referrer' }}"></iframe>
+    {% if arabic_lookup %}
+    <div class="subtitles" id="subtitles" dir="rtl" lang="ar"></div>
+    <script>
+        // The player is another site's page: it takes no subtitle files, but it posts its playback
+        // time ("Player Events" on megaplay.buzz/api). The Arabic lines are drawn here from that.
+        const PLAYER_ORIGIN = {{ player_origin|tojson }};
+        const lookup = {{ arabic_lookup|tojson }};
+        const frame = document.getElementById('playerFrame');
+        const box = document.getElementById('subtitles');
+
+        // The watch page around this one, when there is one on this site
+        let host = window;
+        try { if (window.parent !== window && window.parent.document) host = window.parent; } catch (e) { /* another site */ }
+
+        // ---- Choices ---------------------------------------------------------------------
+        // Kept for every episode, except timing: that belongs to one file
+        const SAVED_KEY = 'homeflix:anipub-arabic';
+        const saved = { off: false, source: null, position: 'raised', size: 'm' };
+        try { Object.assign(saved, JSON.parse(localStorage.getItem(SAVED_KEY))); } catch (e) { /* defaults */ }
+        if (!['raised', 'bottom', 'top'].includes(saved.position)) saved.position = 'raised';
+        if (!['s', 'm', 'l'].includes(saved.size)) saved.size = 'm';
+        function save(changes) {
+            Object.assign(saved, changes);
+            try { localStorage.setItem(SAVED_KEY, JSON.stringify(saved)); } catch (e) { /* storage off */ }
+        }
+
+        // What the menu on the watch page shows (arabic-menu.js)
+        const state = { searching: false, versions: [], source: null, offset: 0,
+                        position: saved.position, size: saved.size };
+        function changed() {
+            box.className = `subtitles size-${state.size} at-${state.position}`;
+            draw();
+            host.dispatchEvent(new host.CustomEvent('homeflix:subtitles', { detail: { state, choose, set } }));
+        }
+        function set({ offset, position, size }) {
+            if (offset !== undefined) state.offset = offset;
+            if (position) { state.position = position; save({ position }); }
+            if (size) { state.size = size; save({ size }); }
+            changed();
+        }
+
+        // ---- Finding the subtitles (/api/subtitles/arabic) ---------------------------------
+        let cues = [];      // [{start, end, text}], seconds, in order
+        let request = 0;    // only the latest choice may show its file
+
+        function ask(extra) {
+            return fetch('/api/subtitles/arabic?' + new URLSearchParams({ ...lookup, ...extra }))
+                .then(r => (r.ok ? r.json() : { track: null, versions: [] }))
+                .catch(() => ({ track: null, versions: [] }));
+        }
+        function seconds(time) {
+            return time.split(':').reduce((total, part) => total * 60 + parseFloat(part), 0);
+        }
+        // HomeFlix writes these files itself (to_vtt), so the format is always the same
+        function parseVtt(vtt) {
+            const list = [];
+            for (const block of vtt.replace(/\r\n/g, '\n').split(/\n{2,}/)) {
+                const match = block.match(/^([\d:.]+) --> ([\d:.]+)[^\n]*\n([\s\S]+)$/);
+                if (!match) continue;
+                // Formatting tags dropped and &amp; decoded; the text is never put in the page as HTML
+                const text = new DOMParser().parseFromString(match[3], 'text/html').body.textContent.trim();
+                if (text) list.push({ start: seconds(match[1]), end: seconds(match[2]), text });
+            }
+            return list.sort((a, b) => a.start - b.start);
+        }
+        function setVersion(source, change) {
+            const version = state.versions.find(v => v.source === source);
+            if (version) Object.assign(version, change);
+        }
+        async function show(track, id) {
+            const vtt = await fetch(track.url).then(r => (r.ok ? r.text() : '')).catch(() => '');
+            if (id !== request) return;
+            cues = parseVtt(vtt);
+            state.source = cues.length ? track.source : null;
+            state.offset = 0;
+            setVersion(track.source, cues.length ? { ...track, state: 'loaded' } : { state: 'available' });
+        }
+        async function choose(source) {
+            const id = ++request;
+            state.searching = false;
+            state.versions.forEach(v => { if (v.state === 'loading') v.state = 'available'; });
+            if (!source) {
+                cues = [];
+                state.source = null;
+                save({ off: true });
+                changed();
+                return;
+            }
+            save({ off: false, source });
+            setVersion(source, { state: 'loading' });
+            changed();
+            const { track } = await ask({ source });
+            if (id !== request) return;
+            if (track) await show(track, id);
+            else setVersion(source, { state: 'none' });
+            if (id === request) changed();
+        }
+        async function findFirst() {
+            const id = ++request;
+            state.searching = !saved.off;
+            changed();
+            // Turned off: only list the versions, download nothing
+            const { track, versions } = await ask(saved.off ? { list: 1 } : saved.source ? { prefer: saved.source } : {});
+            if (id !== request) return;
+            state.versions = versions || [];
+            if (track && !saved.off) await show(track, id);
+            if (id !== request) return;
+            state.searching = false;
+            changed();
+        }
+
+        // ---- Following the player's clock ---------------------------------------------------
+        // Times arrive a few times a second; in between, the clock runs on for at most
+        // MAX_GAP seconds, so the lines stop with the video when it is paused or loading.
+        const MAX_GAP = 0.5;
+        let playerTime = null, receivedAt = 0;
+        function now() {
+            return playerTime + Math.min(MAX_GAP, (performance.now() - receivedAt) / 1000) - state.offset;
+        }
+        function draw() {
+            let text = '';
+            if (playerTime !== null && cues.length) {
+                const time = now();
+                const lines = cues.filter(c => c.start <= time && time < c.end).map(c => c.text);
+                text = [...new Set(lines)].join('\n');
+            }
+            if (box.textContent !== text) box.textContent = text;
+        }
+        setInterval(draw, 100);
+
+        // ---- Fullscreen ------------------------------------------------------------------------
+        // Fullscreen of the player alone would hide our lines. It offers to leave fullscreen to
+        // the page around it once told the current state, so its button and F act on our page.
+        function sendFullscreenState() {
+            const active = !!(host.document.fullscreenElement || host.document.webkitFullscreenElement);
+            frame.contentWindow.postMessage({ megaFullscreenState: active }, PLAYER_ORIGIN);
+        }
+        function toggleFullscreen() {
+            if (host !== window && typeof host.toggleFullscreen === 'function') return host.toggleFullscreen();
+            const done = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+            return done.catch(() => {}).then(sendFullscreenState);
+        }
+        const canFullscreen = !!host.document.documentElement.requestFullscreen;
+        if (canFullscreen) {
+            host.document.addEventListener('fullscreenchange', sendFullscreenState);
+            window.addEventListener('pagehide', () => host.document.removeEventListener('fullscreenchange', sendFullscreenState));
+        }
+
+        window.addEventListener('message', (event) => {
+            if (event.origin !== PLAYER_ORIGIN || event.source !== frame.contentWindow) return;
+            let data = event.data;
+            if (typeof data === 'string') {
+                try { data = JSON.parse(data); } catch (e) { return; }
+            }
+            if (!data || typeof data !== 'object') return;
+            if (canFullscreen && data.megaCommand === 'getFullscreenState') sendFullscreenState();
+            if (canFullscreen && data.megaCommand === 'toggleFullscreen') toggleFullscreen();
+            if (data.event === 'time' && Number.isFinite(data.time)) {
+                playerTime = data.time;
+                receivedAt = performance.now();
+                draw();
+            }
+        });
+
+        findFirst();
+    </script>
+    {% endif %}
 </body>
 </html>

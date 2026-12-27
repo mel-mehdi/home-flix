@@ -21,7 +21,7 @@ from utils import cache_manager, make_api_request, measure_time
 from anime_catalog import AnimeCatalog
 import anime_browse
 from emnex_api import EmnexAnimeClient, EmnexAnimeError
-from anipub_api import AnipubClient, AnipubApiError
+from anipub_api import PLAYER_ORIGIN, AnipubClient, AnipubApiError, synced_player_url
 from anime_metadata import AnimeMetadataClient, AnimeMetadataError
 import source_health
 import arabic_subtitles
@@ -1123,17 +1123,21 @@ def add_anipub_source(embed_sources: List[str], tmdb_id, kind: str, season: int 
 
 
 def _anipub_player_url(details: Dict[str, Any], episode_number: int) -> Optional[str]:
+    """The page AniPub plays an episode on, or None when it doesn't have that episode.
+
+    AniPub keeps episode 1 (or the movie) in 'link', and 'ep' goes on from episode 2: Death Note
+    has 37 episodes, 36 of them in 'ep'. Without a 'link', 'ep' is taken to start at episode 1.
+    """
     local = details.get('local') if isinstance(details.get('local'), dict) else details
-    episodes = local.get('ep') if isinstance(local, dict) else None
-    candidate = None
-    if isinstance(episodes, list):
-        if episode_number < 1 or episode_number > len(episodes):
-            return None
-        episode = episodes[episode_number - 1]
-        if isinstance(episode, dict):
-            candidate = episode.get('link')
-    elif isinstance(local, dict):
-        candidate = local.get('link')
+    if not isinstance(local, dict):
+        return None
+    episodes = local.get('ep') if isinstance(local.get('ep'), list) else []
+    links = [episode.get('link') if isinstance(episode, dict) else None for episode in episodes]
+    if local.get('link'):
+        links.insert(0, local['link'])
+    if not 1 <= episode_number <= len(links):
+        return None
+    candidate = links[episode_number - 1]
     match = re.search(r'https?://[^\s]+', str(candidate or '').replace('&amp;', '&'))
     return match.group(0).rstrip('"\'') if match else None
 
@@ -1167,8 +1171,17 @@ def watch_anipub_tmdb(kind, tmdb_id, season, episode):
     except (AnipubApiError, KeyError, TypeError, ValueError) as exc:
         logger.warning("AniPub lookup failed for TMDB %s %s S%sE%s: %s", kind, tmdb_id, season, episode, exc)
         return render_template('emnex_missing.html', reason='missing'), 404
+    # Arabic subtitles are drawn over the video, so they need a player that reports its time
+    synced_url = synced_player_url(player_url)
+    arabic_lookup = None
+    if synced_url:
+        arabic_lookup = {'tmdb': tmdb_id, 'kind': kind}
+        if kind == 'tv':
+            arabic_lookup.update(s=season, e=episode)
     return render_template('anipub_player.html',
-                           player_url=player_url,
+                           player_url=synced_url or player_url,
+                           player_origin=PLAYER_ORIGIN if synced_url else None,
+                           arabic_lookup=arabic_lookup,
                            title=request.args.get('title') or title,
                            episode_label=f'Episode {episode}')
 

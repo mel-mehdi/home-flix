@@ -1,12 +1,40 @@
 """Small client for AniPub's public anime and episode player API."""
-from typing import Any, Dict, List
-from urllib.parse import quote
+import re
+from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qs, quote, urlsplit
 
 import requests
 
 
+PLAYER_ORIGIN = 'https://megaplay.buzz'
+
+
 class AnipubApiError(Exception):
     pass
+
+
+def synced_player_url(link: str) -> Optional[str]:
+    """The MegaPlay player inside an AniPub episode link, or None for any other kind of link.
+
+    AniPub's links are pages holding nothing but this player. Shown directly, it reports its
+    playback time to our page (megaplay.buzz/api, "Player Events"), which subtitles need:
+      https://www.anipub.org/video/<id>/<sub|dub>
+      https://gogoanime.com.by/streaming.php?...&ep=<id>&type=<sub|dub>
+    """
+    parts = urlsplit(link or '')
+    host = (parts.hostname or '').removeprefix('www.')
+    episode_id = language = ''
+    if host == 'anipub.org':
+        match = re.fullmatch(r'/video/(\d+)/(sub|dub)/?', parts.path)
+        if match:
+            episode_id, language = match.groups()
+    elif host == 'gogoanime.com.by' and parts.path == '/streaming.php':
+        query = parse_qs(parts.query)
+        episode_id = query.get('ep', [''])[0]
+        language = query.get('type', [''])[0]
+    if not re.fullmatch(r'[0-9]+', episode_id) or language not in ('sub', 'dub'):
+        return None
+    return f'{PLAYER_ORIGIN}/stream/s-2/{episode_id}/{language}'
 
 
 class AnipubClient:
