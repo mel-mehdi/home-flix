@@ -139,7 +139,19 @@ class PaginationConfig:
     TOP_LIST_SIZE: int = 500  # Titles on the /top page, per tab
 
 
+@dataclass
+class SearchConfig:
+    """Typo-tolerant (fuzzy) search fallback settings used when Elasticsearch is off"""
+    FUZZY_ENABLED: bool = os.getenv('SEARCH_FUZZY_ENABLED', 'true').lower() != 'false'
+    FUZZY_MIN_QUERY_LEN: int = int(os.getenv('SEARCH_FUZZY_MIN_QUERY_LEN', '3'))
+    FUZZY_MIN_SCORE: float = float(os.getenv('SEARCH_FUZZY_MIN_SCORE', '0.62'))
+    FUZZY_MAX_EDIT_DISTANCE: int = int(os.getenv('SEARCH_FUZZY_MAX_EDIT_DISTANCE', '2'))
+    FUZZY_MAX_CANDIDATES: int = int(os.getenv('SEARCH_FUZZY_MAX_CANDIDATES', '5000'))
+    FUZZY_INDEX_TTL: int = int(os.getenv('SEARCH_FUZZY_INDEX_TTL', '300'))  # cached title list, seconds
+
+
 # Global config instances
+search_config = SearchConfig()
 cache_config = CacheConfig()
 api_config = APIConfig()
 db_config = DatabaseConfig()

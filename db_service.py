@@ -5,10 +5,34 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import datetime
 from typing import List, Optional, Dict, Any
 from utils import measure_time
+from utils import measure_time, fuzzy_rank, normalize_title
+from config import search_config
 import search_index
 import logging
+import time
 
 logger = logging.getLogger(__name__)
+
+# Lightweight title lists (id, title, imdb_id, popularity) cached per table, so
+# fuzzy search does not load every full row from the database on each keystroke.
+_TITLE_CACHE: Dict[Any, tuple] = {}
+
+
+def _light_title_rows(db_session, model) -> List[Dict[str, Any]]:
+    key = (str(db_session.get_bind().url), model.__tablename__)
+    cached = _TITLE_CACHE.get(key)
+    now = time.time()
+    if cached and cached[0] > now:
+        return cached[1]
+    rows = [
+        {'id': row[0], 'title': row[1], 'imdb_id': row[2], 'popularity': row[3]}
+        for row in db_session.query(model.id, model.title, model.imdb_id, model.popularity)
+        .order_by(desc(model.popularity).nullslast())
+        .limit(search_config.FUZZY_MAX_CANDIDATES)
+        .all()
+    ]
+    _TITLE_CACHE[key] = (now + search_config.FUZZY_INDEX_TTL, rows)
+    return rows
 
 _DUMMY_HASH = generate_password_hash('not a real password')
 
@@ -283,6 +307,36 @@ class DatabaseService:
         
         return count
     
+    def _augment_fuzzy(self, model, query: str, results: List[Dict[str, Any]],
+                       page: int, per_page: int) -> List[Dict[str, Any]]:
+        """Append typo-tolerant matches on page 1 when exact search found too few hits."""
+        if page != 1 or len(results) >= per_page or not search_config.FUZZY_ENABLED:
+            return results
+        if len(normalize_title(query)) < search_config.FUZZY_MIN_QUERY_LEN:
+            return results
+        try:
+            seen = {
+                (item.get('imdb_id') or item.get('title') or '').casefold()
+                for item in results
+            }
+            candidates = [
+                row for row in _light_title_rows(self.db, model)
+                if (row.get('imdb_id') or row.get('title') or '').casefold() not in seen
+            ]
+            ranked = fuzzy_rank(candidates, query, limit=per_page - len(results))
+            if not ranked:
+                return results
+            wanted_ids = [row['id'] for row in ranked]
+            by_id = {
+                obj.id: obj.to_dict()
+                for obj in self.db.query(model).filter(model.id.in_(wanted_ids)).all()
+            }
+            return results + [by_id[i] for i in wanted_ids if i in by_id]
+        except Exception as e:
+            self.db.rollback()
+            logger.warning(f"Fuzzy search failed: {e}")
+            return results
+
     @measure_time
     def search_movies(self, query: str, page: int = 1, per_page: int = 15) -> List[Dict[str, Any]]:
         """
@@ -299,7 +353,7 @@ class DatabaseService:
         """
         # Elasticsearch, when configured, also finds titles typed with mistakes
         found = search_index.search(query, 'movie', page, per_page)
-        if found is not None:
+        if found:
             return found
 
         offset = (page - 1) * per_page
@@ -335,7 +389,7 @@ class DatabaseService:
                 row_dict = dict(row._mapping)
                 movie = Movie(**row_dict)
                 movies.append(movie.to_dict())
-            return movies
+            return self._augment_fuzzy(Movie, query, movies, page, per_page)
         except Exception as e:
             self.db.rollback()  # Postgres refuses further queries after a failed one until rolled back
             if self._is_sqlite():
@@ -348,7 +402,7 @@ class DatabaseService:
                 .offset(offset)\
                 .limit(per_page)\
                 .all()
-            return [movie.to_dict() for movie in movies]
+            return self._augment_fuzzy(Movie, query, [movie.to_dict() for movie in movies], page, per_page)
 
     def get_top_rated(self, kind: str, limit: int = 500) -> List[Dict[str, Any]]:
         """
@@ -515,7 +569,7 @@ class DatabaseService:
     def search_tvshows(self, query, page=1, per_page=15):
         """Search TV shows in database using FTS for ultra-fast results"""
         found = search_index.search(query, 'series', page, per_page)
-        if found is not None:
+        if found:
             return found
 
         offset = (page - 1) * per_page
@@ -552,7 +606,7 @@ class DatabaseService:
                 row_dict = dict(row._mapping)
                 tvshow = TVShow(**row_dict)
                 tvshows.append(tvshow.to_dict())
-            return tvshows
+            return self._augment_fuzzy(TVShow, query, tvshows, page, per_page)
         except Exception as e:
             self.db.rollback()
             # Fallback to LIKE search if FTS fails
@@ -563,7 +617,7 @@ class DatabaseService:
                 .offset(offset)\
                 .limit(per_page)\
                 .all()
-            return [tvshow.to_dict() for tvshow in tvshows]
+            return self._augment_fuzzy(TVShow, query, [tvshow.to_dict() for tvshow in tvshows], page, per_page)
     
     def get_total_movies(self):
         """Get total number of movies"""
