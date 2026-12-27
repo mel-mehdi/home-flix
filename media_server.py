@@ -8,7 +8,7 @@ import re
 import sys
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 # Windows consoles default to cp1252, which can't print the emoji in our status messages
 if hasattr(sys.stdout, 'reconfigure'):
@@ -24,6 +24,8 @@ from emnex_api import EmnexAnimeClient, EmnexAnimeError
 from anime_metadata import AnimeMetadataClient, AnimeMetadataError
 import source_health
 import arabic_subtitles
+import free_apis
+import tvmaze_api
 from football_providers import FootballProviderError, collect_sources
 from football_streaming import StreamValidationError, stream_admin, streaming_registry, viewer_country
 from football_service import (
@@ -593,6 +595,71 @@ def top_rated():
     except Exception as e:
         logger.error(f"Error in top_rated: {e}")
         return f"Error loading the top list: {e}", 500
+
+
+_FREE_APIS_PER_PAGE = 48
+
+
+@app.route('/apis')
+@measure_time
+def free_api_list():
+    """Searchable list of free public APIs (freepublicapis.com)"""
+    query = request.args.get('q', '').strip()[:100]
+    try:
+        apis = free_apis.search(query)
+    except free_apis.FreeApisError as exc:
+        logger.warning("%s", exc)
+        return render_template('free_apis.html', apis=None, query=query), 502
+    pages = max(1, -(-len(apis) // _FREE_APIS_PER_PAGE))
+    page = min(max(1, request.args.get('page', 1, type=int)), pages)
+    start = (page - 1) * _FREE_APIS_PER_PAGE
+    return render_template('free_apis.html', apis=apis[start:start + _FREE_APIS_PER_PAGE],
+                           total=len(apis), query=query, page=page, pages=pages)
+
+
+def _long_date(day: date) -> str:
+    return f"{day.day} {day:%B %Y}"
+
+
+def _tmdb_next_episode(details: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The next episode TMDB announces, for the details page; None when it has no upcoming one"""
+    episode = details.get('next_episode_to_air') or {}
+    try:
+        day = date.fromisoformat(episode.get('air_date') or '')
+    except ValueError:
+        return None
+    # A cached answer can be days old. Yesterday is still today in some time zones
+    if day < datetime.now(timezone.utc).date() - timedelta(days=1):
+        return None
+    return {'date': day.isoformat(), 'date_text': _long_date(day), 'airs_at': None,
+            'label': f"S{episode.get('season_number')} E{episode.get('episode_number')}"}
+
+
+def _anilist_next_episode(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Same, for an anime only AniList knows; AniList gives the exact time"""
+    airing = item.get('next_airing') or {}
+    if not airing.get('airingAt') or airing['airingAt'] < time.time():
+        return None
+    moment = datetime.fromtimestamp(airing['airingAt'], timezone.utc)
+    return {'date': moment.date().isoformat(), 'date_text': _long_date(moment.date()),
+            'airs_at': moment.isoformat(), 'label': f"Episode {airing.get('episode')}"}
+
+
+@app.route('/api/next-episode/<int:tmdb_id>')
+def api_next_episode(tmdb_id):
+    """Date and time of a show's next episode on TVmaze; the details page asks once it is on screen"""
+    key = str(tmdb_id)
+    answer = cache_manager.get('next_episode', key, cache_config.TMDB_DATA)
+    if answer is None:
+        ids = get_cached_tmdb_data(f"{api_config.TMDB_BASE_URL}/tv/{tmdb_id}/external_ids", "")
+        try:
+            answer = {'episode': tvmaze_api.next_episode(ids.get('imdb_id'), ids.get('tvdb_id'))}
+        except tvmaze_api.TvMazeError as exc:
+            logger.warning("%s", exc)
+            return jsonify({'error': 'TVmaze is unavailable'}), 502
+        cache_manager.set('next_episode', key, answer)
+    return jsonify(answer)
+
 
 anime_catalog = AnimeCatalog(
     fetch=lambda url, params: get_cached_tmdb_data(url, str(params) if params else ""),
@@ -1298,6 +1365,7 @@ def anime_details(anilist_id):
             except Exception as exc:
                 logger.info("Jikan episode list failed for MAL %s: %s", item['mal_id'], exc)
     return render_template('anime_details.html', anime=item, episodes=episodes,
+                           next_episode=_anilist_next_episode(item),
                            extras=extras, episode_list=episode_list)
 
 
@@ -1382,6 +1450,7 @@ def anime_open(kind, tmdb_id):
                 'genres': [genre.get('name') for genre in details.get('genres') or []],
             },
             kind=kind, tmdb_id=tmdb_id, seasons=seasons,
+            next_episode=_tmdb_next_episode(details) if kind == 'tv' else None,
             runtime=details.get('runtime') if kind == 'movie' else None,
         )
     play = request.args.get('play') == '1'
@@ -1677,6 +1746,7 @@ def series_details(imdb_id):
             series_dict['networks'] = series_data.get('networks', [])
             series_dict['status'] = series_data.get('status', '')
             series_dict['tagline'] = series_data.get('tagline', '')
+            series_dict['next_episode'] = _tmdb_next_episode(series_data)
             series_dict['trailer_key'] = _pick_trailer_key(series_data)
             series_dict['more_like_this'] = _more_like_this(series_data, 'tv')
 

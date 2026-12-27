@@ -327,7 +327,9 @@ body {
     white-space: nowrap;
 }
 
+.profile-link,
 .profile-signout {
+    box-sizing: border-box;
     display: block;
     width: 100%;
     padding: 10px;
@@ -338,9 +340,12 @@ body {
     background: none;
     border: 0;
     border-radius: 4px;
+    text-decoration: none;
     cursor: pointer;
 }
 
+.profile-link:hover,
+.profile-link:focus-visible,
 .profile-signout:hover,
 .profile-signout:focus-visible {
     background: var(--hf-elevated);

@@ -124,6 +124,7 @@ class AniListClient:
             bannerImage
             siteUrl
             externalLinks { id site url language type }
+            nextAiringEpisode { airingAt episode }
           }
         }
         '''
@@ -524,6 +525,7 @@ def _normalize_anilist_media(item: Dict[str, Any]) -> Dict[str, Any]:
         'status': item.get('status'),
         'year': item.get('seasonYear'),
         'episodes': item.get('episodes'),
+        'next_airing': item.get('nextAiringEpisode'),  # {'airingAt': unix time, 'episode': n}; get() only
         'episode_duration': item.get('duration'),
         'popularity': item.get('popularity'),
         'average_score': item.get('averageScore'),

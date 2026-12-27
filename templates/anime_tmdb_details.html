@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% import '_details_extras.html' as extras %}<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -6,6 +6,7 @@
     <title>{{ anime.title }} - HOME FLIX</title>
     <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/css/index.css?v={{ asset_version }}">
+    <link rel="stylesheet" href="/css/details-extras.css?v={{ asset_version }}">
     <link rel="stylesheet" href="/css/theme.css?v={{ asset_version }}">
     <style>
         .anime-info { display: flex; gap: 32px; padding: 0 4%; margin-top: 110px; align-items: flex-start; }
@@ -40,6 +41,7 @@
                 {% for genre in anime.genres %}<span>{{ genre }}</span>{% endfor %}
             </div>
             {% if anime.overview %}<p class="anime-info-overview">{{ anime.overview }}</p>{% endif %}
+            {% if kind == 'tv' %}{{ extras.next_episode(next_episode, '/api/next-episode/%s' % tmdb_id) }}{% endif %}
             <a href="/anime/open/{{ kind }}/{{ tmdb_id }}?play=1" class="btn btn-primary" style="text-decoration: none;">Play</a>
         </div>
     </div>

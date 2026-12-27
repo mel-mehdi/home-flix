@@ -336,6 +336,7 @@
                 {% endif %}
 
                 <p class="series-overview">{{ series.overview }}</p>
+                {{ extras.next_episode(series.next_episode, '/api/next-episode/%s' % series.tmdb_id if series.tmdb_id) }}
 
                 <div class="series-action-buttons">
                     <button type="button" class="btn-play" onclick="window.location.href='/watch/series/{{ imdb_id }}/1/1'">

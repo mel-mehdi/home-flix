@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% import '_details_extras.html' as details %}<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -364,6 +364,8 @@
                 {% if synopsis %}
                 <p class="series-overview">{{ synopsis }}</p>
                 {% endif %}
+
+                {{ details.next_episode(next_episode) }}
 
                 <div class="series-action-buttons">
                     <a href="/watch/emnex/{{ anime.id }}/1" class="btn-play">

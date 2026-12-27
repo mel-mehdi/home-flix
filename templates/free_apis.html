@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Free API list - HOME FLIX</title>
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/css/index.css?v={{ asset_version }}">
+    <link rel="stylesheet" href="/css/modal.css?v={{ asset_version }}">
+    <link rel="stylesheet" href="/css/top.css?v={{ asset_version }}">
+    <link rel="stylesheet" href="/css/free-apis.css?v={{ asset_version }}">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <!-- HomeFlix theme: loaded last so it applies on top of the page's own styles -->
+    <link rel="stylesheet" href="/css/theme.css?v={{ asset_version }}">
+</head>
+<body>
+    {# The nav fills its title search from `query`, which here is an API search #}
+    {% with active='', query='' %}{% include '_subpage_nav.html' %}{% endwith %}
+
+    <main class="top-page">
+        <header class="top-header">
+            <h1 class="top-title">Free APIs</h1>
+            <p class="top-subtitle">
+                Public APIs listed by <a href="https://www.freepublicapis.com/" target="_blank" rel="noopener noreferrer">Free Public APIs</a>.
+                Each one has its own terms: read them before using it.
+            </p>
+            <form class="api-search" action="/apis" method="get" role="search">
+                <input type="search" name="q" value="{{ query }}" placeholder="Search APIs, for example TV or football" aria-label="Search APIs" maxlength="100">
+                <button type="submit">Search</button>
+            </form>
+        </header>
+
+        {% if apis is none %}
+        <p class="top-empty">The list couldn't be loaded from Free Public APIs. Try again in a few minutes.</p>
+        {% elif not apis %}
+        <p class="top-empty">No API matches "{{ query }}". <a href="/apis">Show all</a></p>
+        {% else %}
+        <p class="api-count">{{ "{:,}".format(total) }} API{{ '' if total == 1 else 's' }}{% if query %} for "{{ query }}" · <a href="/apis">Show all</a>{% endif %}</p>
+        <ul class="api-list">
+            {% for api in apis %}
+            <li class="api-card">
+                <h2><span aria-hidden="true">{{ api.emoji }}</span> {{ api.title }}</h2>
+                <p>{{ api.description }}</p>
+                <div class="api-links">
+                    {% if api.docs %}<a href="{{ api.docs }}" target="_blank" rel="noopener noreferrer">Documentation</a>{% endif %}
+                    {% if api.source %}<a href="{{ api.source }}" target="_blank" rel="noopener noreferrer">Details</a>{% endif %}
+                    {% if api.health is not none %}<span title="Health score measured by Free Public APIs">Health {{ api.health }}/100</span>{% endif %}
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% if pages > 1 %}
+        <nav class="api-pages" aria-label="Pages">
+            {% if page > 1 %}<a href="{{ url_for('free_api_list', q=query or none, page=page - 1) }}">Previous</a>{% endif %}
+            <span>Page {{ page }} of {{ pages }}</span>
+            {% if page < pages %}<a href="{{ url_for('free_api_list', q=query or none, page=page + 1) }}">Next</a>{% endif %}
+        </nav>
+        {% endif %}
+        {% endif %}
+    </main>
+
+    <script src="/static/js/netflix.js?v={{ asset_version }}"></script>
+    <script src="/static/js/ui-components.js?v={{ asset_version }}"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            initializeSearch();
+        });
+    </script>
+</body>
+</html>

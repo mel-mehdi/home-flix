@@ -48,6 +48,9 @@ class APIConfig:
     JIKAN_API_BASE_URL: str = os.getenv(
         'JIKAN_API_BASE_URL', 'https://api.jikan.moe/v4'
     )
+    # Free and keyless: next-episode dates (tvmaze_api.py) and the API list page (free_apis.py)
+    TVMAZE_API_BASE_URL: str = 'https://api.tvmaze.com'
+    FREE_PUBLIC_APIS_URL: str = 'https://www.freepublicapis.com/api/apis'
     EMNEX_ANIME_API_KEY: str = os.getenv('EMNEX_ANIME_API_KEY', '')
     EMNEX_ANIME_BASE_URL: str = os.getenv(
         'EMNEX_ANIME_BASE_URL', 'https://api.emnexanime.site'
