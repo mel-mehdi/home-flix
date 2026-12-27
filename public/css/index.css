@@ -2438,3 +2438,36 @@ body {
         font-size: 12px;
     }
 }
+
+/* When the next episode airs: details pages and the More Info popup (next-episode.js) */
+.next-episode {
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 0 24px;
+    padding: 8px 14px;
+    background: rgba(8, 8, 8, 0.6);
+    border-left: 3px solid var(--hf-red, #e50914);
+    border-radius: 4px;
+    font-size: 15px;
+    line-height: 1.5;
+}
+
+.next-episode[hidden] {
+    display: none;
+}
+
+.next-episode strong {
+    margin-right: 6px;
+}
+
+.next-episode a {
+    display: inline;
+    margin-left: 8px;
+    color: var(--hf-text-2, #b3b3b3);
+    font-size: 12px;
+}
+
+/* Outranks the rule above: only shown once TVmaze supplied the time */
+.next-episode a[hidden] {
+    display: none;
+}

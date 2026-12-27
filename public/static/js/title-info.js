@@ -45,6 +45,7 @@ function getTitleInfoModal() {
                     <div class="title-info-meta"></div>
                     <p class="title-info-tagline"></p>
                     <p class="title-info-overview"></p>
+                    <div class="title-info-next"></div>
                 </div>
                 <div class="title-info-side">
                     <div class="title-info-cast"></div>
@@ -172,6 +173,10 @@ function fillTitleInfo(modal, item) {
     tagline.textContent = item.tagline || '';
     tagline.hidden = !item.tagline;
     modal.querySelector('.title-info-overview').textContent = item.overview || 'No description available.';
+
+    // A new line each time: a slow answer for the previous title can't land on this one
+    modal.querySelector('.title-info-next').replaceChildren(...(kind === 'series' && item.tmdb_id
+        ? [createNextEpisodeLine(item.next_episode, `/api/next-episode/${item.tmdb_id}`)] : []));
 
     const cast = modal.querySelector('.title-info-cast');
     cast.replaceChildren();

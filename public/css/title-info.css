@@ -191,6 +191,10 @@
     margin: 0;
 }
 
+.title-info-next .next-episode {
+    margin: 18px 0 0;
+}
+
 .title-info-side {
     font-size: 0.9rem;
     line-height: 1.5;

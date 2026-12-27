@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ title }} - AniPub - HOME FLIX</title>
+    <link rel="stylesheet" href="/css/index.css?v={{ asset_version }}">
+    <link rel="stylesheet" href="/css/theme.css?v={{ asset_version }}">
+    <style>
+        body { margin: 0; background: #090909; color: #fff; }
+        .anipub-player { min-height: 100vh; padding-top: 70px; }
+        .anipub-heading { padding: 18px 24px 8px; }
+        .anipub-heading h1 { margin: 0; font-size: 1.35rem; }
+        .anipub-heading p { margin: 6px 0 0; color: #aaa; }
+        .anipub-frame { width: 100%; height: calc(100vh - 150px); min-height: 420px; border: 0; background: #000; }
+    </style>
+</head>
+<body>
+    {% with active='anime' %}{% include '_subpage_nav.html' %}{% endwith %}
+    <main class="anipub-player">
+        <header class="anipub-heading">
+            <h1>{{ title }}</h1>
+            <p>{{ episode_label }} · AniPub</p>
+        </header>
+        <iframe class="anipub-frame" src="{{ player_url }}" allow="fullscreen; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    </main>
+</body>
+</html>

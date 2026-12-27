@@ -34,11 +34,19 @@ class FreeApiListTests(unittest.TestCase):
     def test_list_is_safe_and_leaves_adult_entries_out(self):
         result, html, _ = self.page('/apis')
         self.assertEqual(result.status_code, 200)
-        self.assertIn('62 APIs', html)
+        self.assertIn('64 APIs', html)
         self.assertIn('Page 1 of 2', html)
         self.assertIn('&lt;b&gt;Bad&lt;/b&gt;', html)
         self.assertNotIn('javascript:', html)
         self.assertNotIn('Hentai', html)
+        _, page_two, _ = self.page('/apis?page=2')
+        self.assertIn('Free Public APIs', page_two)
+        self.assertIn('AniPub', page_two)
+
+    def test_curated_anipub_entry_is_searchable(self):
+        _, html, _ = self.page('/apis?q=anipub')
+        self.assertIn('1 API for', html)
+        self.assertIn('https://anipub.org/v1/api/details/119', html)
 
     def test_search_and_out_of_range_pages(self):
         self.assertIn('1 API for', self.page('/apis?q=schedules+tv')[1])

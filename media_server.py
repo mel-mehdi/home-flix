@@ -21,6 +21,7 @@ from utils import cache_manager, make_api_request, measure_time
 from anime_catalog import AnimeCatalog
 import anime_browse
 from emnex_api import EmnexAnimeClient, EmnexAnimeError
+from anipub_api import AnipubClient, AnipubApiError
 from anime_metadata import AnimeMetadataClient, AnimeMetadataError
 import source_health
 import arabic_subtitles
@@ -415,7 +416,7 @@ def _is_own_anime_player(url: str) -> bool:
     """Source 1 for anime: /watch/emnex/... on this site (absolute or relative)"""
     parsed = urlparse(url)
     same_site = not parsed.netloc or parsed.netloc == request.host
-    return same_site and parsed.path.startswith('/watch/emnex/')
+    return same_site and parsed.path.startswith(('/watch/emnex/', '/watch/anipub/'))
 
 
 @app.route('/api/sources/health', methods=['GET', 'POST'])
@@ -435,7 +436,14 @@ def api_sources_health():
     if not isinstance(urls, list) or not urls or len(urls) > 20 or not all(isinstance(u, str) for u in urls):
         return jsonify({'error': 'send {"urls": [...]} with 1 to 20 source URLs'}), 400
     embed_urls = [u for u in urls if _is_embed_url(u)]
-    own = {u: source_health.emnex_breaker.status for u in urls if _is_own_anime_player(u)}
+    own = {}
+    for u in urls:
+        if not _is_own_anime_player(u):
+            continue
+        if urlparse(u).path.startswith('/watch/anipub/'):
+            own[u] = lambda: {'state': 'up', 'note': 'AniPub own route'}
+        else:
+            own[u] = source_health.emnex_breaker.status
     results = source_health.check_many(embed_urls, own)
     for url in urls:
         results.setdefault(url, {'state': 'unknown', 'note': 'not a known source'})
@@ -669,6 +677,43 @@ anime_catalog = AnimeCatalog(
 )
 
 emnex_client = EmnexAnimeClient()
+anipub_client = AnipubClient()
+
+
+def source_name(source: str) -> str:
+    """Display name for a URL shown in the shared source player."""
+    if not source:
+        return 'Source'
+    if source.startswith('/watch/emnex/'):
+        return 'EmnexAnime'
+    if source.startswith('/watch/anipub/'):
+        return 'AniPub'
+    try:
+        host = (urlparse(source).hostname or '').lower()
+    except ValueError:
+        host = ''
+    for domain, name in (
+        ('bingeapi.st', 'BingeAPI'),
+        ('embedmaster.link', 'EmbedMaster'),
+        ('peachify.net', 'Peachify'),
+        ('streamimdb.ru', 'StreamIMDb'),
+        ('vidfast.pro', 'VidFast'),
+        ('vidlink.pro', 'VidLink'),
+        ('vidrock.net', 'VidRock'),
+        ('vixsrc.to', 'VixSrc'),
+        ('vidsrc.su', 'VidSrc SU'),
+        ('vidsrc.to', 'VidSrc'),
+        ('2embed.cc', '2Embed'),
+        ('multiembed.mov', 'MultiEmbed'),
+        ('autoembed.co', 'AutoEmbed'),
+    ):
+        if domain in host:
+            return name
+    return host or 'Source'
+
+
+def source_names(sources: list[str]) -> list[str]:
+    return [source_name(source) for source in sources]
 anime_metadata_client = AnimeMetadataClient()
 
 
@@ -1053,6 +1098,80 @@ def watch_emnex_tmdb(kind, tmdb_id, season, episode):
         query.update(s=season, e=episode)
     return redirect(f"/watch/emnex/{anilist_id}/{episode_number}?{urlencode(query)}")
 
+
+def _anipub_title_key(value: str) -> str:
+    return re.sub(r'[^a-z0-9]+', ' ', (value or '').lower()).strip()
+
+
+def add_anipub_source(embed_sources: List[str], tmdb_id, kind: str, season: int = 1, episode: int = 1) -> List[str]:
+    """Offer AniPub as an anime source, immediately after EmnexAnime when it is available."""
+    if not tmdb_id:
+        return embed_sources
+    try:
+        if not _is_anime(_tmdb_details(tmdb_id, kind)):
+            return embed_sources
+    except Exception as exc:
+        logger.warning("TMDB lookup failed for AniPub source %s %s: %s", kind, tmdb_id, exc)
+        return embed_sources
+    route = f"/watch/anipub/tmdb/{kind}/{tmdb_id}/{season}/{episode}"
+    if route in embed_sources:
+        return embed_sources
+    for index, source in enumerate(embed_sources):
+        if source.startswith('/watch/emnex/'):
+            return embed_sources[:index + 1] + [route] + embed_sources[index + 1:]
+    return [route, *embed_sources]
+
+
+def _anipub_player_url(details: Dict[str, Any], episode_number: int) -> Optional[str]:
+    local = details.get('local') if isinstance(details.get('local'), dict) else details
+    episodes = local.get('ep') if isinstance(local, dict) else None
+    candidate = None
+    if isinstance(episodes, list):
+        if episode_number < 1 or episode_number > len(episodes):
+            return None
+        episode = episodes[episode_number - 1]
+        if isinstance(episode, dict):
+            candidate = episode.get('link')
+    elif isinstance(local, dict):
+        candidate = local.get('link')
+    match = re.search(r'https?://[^\s]+', str(candidate or '').replace('&amp;', '&'))
+    return match.group(0).rstrip('"\'') if match else None
+
+
+@app.route('/watch/anipub/tmdb/<kind>/<int:tmdb_id>/<int:season>/<int:episode>')
+def watch_anipub_tmdb(kind, tmdb_id, season, episode):
+    if kind not in ('tv', 'movie'):
+        abort(404)
+    try:
+        tmdb = _tmdb_details(tmdb_id, kind)
+        title = tmdb.get('name') or tmdb.get('title') or tmdb.get('original_name') or tmdb.get('original_title') or ''
+        results = anipub_client.search(title)
+        wanted = _anipub_title_key(title)
+        candidates = [item for item in results if isinstance(item, dict)]
+        candidates.sort(key=lambda item: (
+            _anipub_title_key(item.get('Name') or '') != wanted,
+            abs(len(item.get('Name') or '') - len(title)),
+        ))
+        chosen = candidates[0] if candidates else None
+        if not chosen:
+            raise AnipubApiError(f'AniPub has no match for {title}')
+        details = anipub_client.details(int(chosen['Id']))
+        episode_number = episode
+        if kind == 'tv' and season > 1:
+            seasons = _tmdb_seasons(tmdb_id)
+            episode_number += sum(item['episode_count'] for item in seasons
+                                  if item['season_number'] < season)
+        player_url = _anipub_player_url(details, episode_number)
+        if not player_url:
+            raise AnipubApiError(f'AniPub has no player link for episode {episode_number}')
+    except (AnipubApiError, KeyError, TypeError, ValueError) as exc:
+        logger.warning("AniPub lookup failed for TMDB %s %s S%sE%s: %s", kind, tmdb_id, season, episode, exc)
+        return render_template('emnex_missing.html', reason='missing'), 404
+    return render_template('anipub_player.html',
+                           player_url=player_url,
+                           title=request.args.get('title') or title,
+                           episode_label=f'Episode {episode}')
+
 @app.route('/anime')
 @measure_time
 def anime():
@@ -1432,9 +1551,11 @@ def anime_open(kind, tmdb_id):
             if kind == 'movie':
                 embed_sources = get_embed_sources('movie', tmdb_id)
                 embed_sources = add_emnex_source(embed_sources, tmdb_id, 'movie')
+                embed_sources = add_anipub_source(embed_sources, tmdb_id, 'movie')
                 return render_template(
                     'player.html', embed_url=embed_sources[0] if embed_sources else '',
-                    embed_sources=embed_sources, title=title, type='movie',
+                    embed_sources=embed_sources, source_names=source_names(embed_sources),
+                    title=title, type='movie',
                     imdb_id=None, tmdb_id=tmdb_id,
                 )
 
@@ -1442,9 +1563,11 @@ def anime_open(kind, tmdb_id):
             episode = max(1, request.args.get('e', 1, type=int) or 1)
             embed_sources = get_embed_sources('episode', tmdb_id, season, episode)
             embed_sources = add_emnex_source(embed_sources, tmdb_id, 'tv', season, episode)
+            embed_sources = add_anipub_source(embed_sources, tmdb_id, 'tv', season, episode)
             return render_template(
                 'player.html', embed_url=embed_sources[0] if embed_sources else '',
-                embed_sources=embed_sources, title=title, series_title=title,
+                embed_sources=embed_sources, source_names=source_names(embed_sources),
+                title=title, series_title=title,
                 type='episode', imdb_id=None, tmdb_id=tmdb_id,
                 season=season, episode=episode,
             )
@@ -1630,11 +1753,13 @@ def watch_movie(imdb_id):
         # Generate multiple embed sources using config
         embed_sources = get_embed_sources('movie', tmdb_id or imdb_id)
         embed_sources = add_emnex_source(embed_sources, tmdb_id, 'movie')
+        embed_sources = add_anipub_source(embed_sources, tmdb_id, 'movie')
         embed_url = embed_sources[0] if embed_sources else ""
         
         return render_template('player.html', 
                              embed_url=embed_url, 
                              embed_sources=embed_sources,
+                             source_names=source_names(embed_sources),
                              title=title, 
                              type='movie',
                              imdb_id=imdb_id,
@@ -1664,6 +1789,7 @@ def watch_series(imdb_id):
         return render_template('player.html',
                              embed_url=embed_url,
                              embed_sources=embed_sources,
+                             source_names=source_names(embed_sources),
                              title=title,
                              type='series',
                              imdb_id=imdb_id,
@@ -1914,10 +2040,11 @@ def season_episodes(imdb_id, season_number):
                 }
             
             try:  # the season answer has no genres: the show's details say if it is anime
-                nav_active = _nav_section(_tmdb_details(tmdb_id, 'tv'), 'tv')
+                show = _tmdb_details(tmdb_id, 'tv')
             except Exception as exc:
                 logger.warning("TMDB lookup failed for tv %s: %s", tmdb_id, exc)
-                nav_active = 'tv'
+                show = {}
+            nav_active = _nav_section(show, 'tv')
 
             return render_template('season_details.html',
                                  series=series_dict,
@@ -1925,6 +2052,7 @@ def season_episodes(imdb_id, season_number):
                                  imdb_id=imdb_id,
                                  tmdb_id=tmdb_id,
                                  details_unavailable=not season_data,
+                                 next_episode=_tmdb_next_episode(show),
                                  nav_active=nav_active)
 
         return "Season details are unavailable for this series", 404
@@ -1960,6 +2088,7 @@ def watch_episode(imdb_id, season_number, episode_number):
         # Generate multiple embed sources using config
         embed_sources = get_embed_sources('episode', tmdb_id or imdb_id, season_number, episode_number)
         embed_sources = add_emnex_source(embed_sources, tmdb_id, 'tv', season_number, episode_number)
+        embed_sources = add_anipub_source(embed_sources, tmdb_id, 'tv', season_number, episode_number)
         embed_url = embed_sources[0] if embed_sources else ""
 
         next_episode = _next_tmdb_episode_coordinates(tmdb_id, season_number, episode_number) if tmdb_id else (
@@ -1971,6 +2100,7 @@ def watch_episode(imdb_id, season_number, episode_number):
         return render_template('player.html',
                              embed_url=embed_url,
                              embed_sources=embed_sources,
+                             source_names=source_names(embed_sources),
                              title=f"{title} - S{season_number}E{episode_number}",
                              series_title=title,
                              type='episode',
@@ -2403,6 +2533,7 @@ def api_title_info(kind, imdb_id):
                 url = f"{api_config.TMDB_BASE_URL}/tv/{title.tmdb_id}"
                 details = get_cached_tmdb_data(url, str(TV_DETAILS_APPEND))
                 info['number_of_seasons'] = details.get('number_of_seasons') or info.get('number_of_seasons')
+                info['next_episode'] = _tmdb_next_episode(details)
             
             info['overview'] = details.get('overview') or info.get('overview')
             info['tagline'] = details.get('tagline', '')

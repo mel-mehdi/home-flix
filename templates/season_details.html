@@ -1,4 +1,4 @@
-{% import '_details_extras.html' as extras %}<!DOCTYPE html>
+{% import '_details_extras.html' as extras with context %}<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -54,6 +54,10 @@
             color: #ddd;
             margin-bottom: 20px;
             text-shadow: 1px 1px 3px rgba(0, 0, 0, 0.8);
+        }
+
+        .season-header .next-episode {
+            margin: 18px 0 0;
         }
 
         .season-overview {
@@ -378,6 +382,7 @@
             {% if season.overview %}
             <p class="season-overview">{{ season.overview }}</p>
             {% endif %}
+            {{ extras.next_episode(next_episode, '/api/next-episode/%s' % tmdb_id) }}
             
             <!-- Mark Season as Watched Button -->
             <div style="margin-top: 30px;">

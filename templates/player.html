@@ -122,7 +122,7 @@
                                 <button class="source-option menu-option" type="button" role="option" aria-selected="false"
                                         data-index="{{ loop.index0 }}" onclick="switchSource({{ loop.index0 }})">
                                     <svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" fill="currentColor"/></svg>
-                                    <span>Source {{ loop.index }}</span>
+                                    <span>{{ (source_names or [])[loop.index0] if (source_names or [])|length > loop.index0 else ('Source ' ~ loop.index) }}</span>
                                 </button>
                             </li>
                             {% endfor %}
@@ -144,6 +144,7 @@
         const seriesTitle = {{ (series_title or title)|tojson }};
         // HomeFlix's own anime player is given as a same-site path (/watch/emnex/...)
         const embedSources = {{ (embed_sources or [])|tojson }}.map(src => new URL(src, location.href).href);
+        const sourceNames = {{ (source_names or [])|tojson }};
 
         // Hosts allowed to send us player events: the hosts of our own sources
         const sourceHosts = embedSources
@@ -184,9 +185,10 @@
             const params = url.searchParams;
             const start = Math.floor(startAt || 0);
 
-            if (url.origin === location.origin && url.pathname.startsWith('/watch/emnex/')) {
-                // HomeFlix's own anime player (templates/emnex_player.html). Always set,
-                // even at 0, because supportsStartAt looks for a changed URL.
+            if (url.origin === location.origin
+                    && (url.pathname.startsWith('/watch/emnex/')
+                        || url.pathname.startsWith('/watch/anipub/'))) {
+                // HomeFlix's own anime players. Always set even at 0.
                 params.set('startAt', start);
                 params.set('title', showTitle);  // shown in its control bar
             } else if (host.includes('vidlink')) {
@@ -229,7 +231,7 @@
                 btn.setAttribute('aria-selected', String(isCurrent));
             });
             const label = document.getElementById('currentSourceLabel');
-            if (label) label.textContent = `Source ${index + 1}`;
+            if (label) label.textContent = sourceNames[index] || `Source ${index + 1}`;
         }
 
         // ---- Auto-hiding top bar -------------------------------------------------
@@ -807,7 +809,7 @@
             // Keep the viewer's place when the new source supports startAt
             const startAt = hasRealPlayerEvents ? currentProgress : pendingStartAt;
             loadSource(index, startAt);
-            showToast(`Switching to Source ${index + 1}…`);
+            showToast(`Switching to ${sourceNames[index] || ('Source ' + (index + 1))}…`);
             setTimeout(hideSourceMenu, 300);
             setTimeout(hideLoading, 8000);
         }

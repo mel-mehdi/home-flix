@@ -21,45 +21,11 @@
 {% if known or lookup %}
 <p class="next-episode" id="nextEpisode" data-date="{{ known.date if known else '' }}" data-label="{{ known.label if known else '' }}" data-airs-at="{{ known.airs_at or '' if known else '' }}" data-lookup="{{ lookup or '' }}"{% if not known %} hidden{% endif %}>
     <strong>Next episode</strong>
-    <span id="nextEpisodeWhen">{% if known %}{{ known.label }} · {{ known.date_text }}{% endif %}</span>
-    <a id="nextEpisodeCredit" target="_blank" rel="noopener noreferrer" hidden>TVmaze</a>
+    <span class="next-episode-when">{% if known %}{{ known.label }} · {{ known.date_text }}{% endif %}</span>
+    <a class="next-episode-credit" target="_blank" rel="noopener noreferrer" hidden>TVmaze</a>
 </p>
-<script>
-    (function() {
-        const line = document.getElementById('nextEpisode');
-        const {date, label, airsAt, lookup} = line.dataset;
-        const DAY = 86400000;
-
-        function show(when, withTime) {
-            const options = {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'};
-            // A time is shown on the viewer's clock; a day alone must not move with their time zone
-            const text = withTime
-                ? when.toLocaleDateString('en-GB', options) + ' at ' + when.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'})
-                : when.toLocaleDateString('en-GB', {...options, timeZone: 'UTC'});
-            document.getElementById('nextEpisodeWhen').textContent = (label ? label + ' · ' : '') + text;
-            line.hidden = false;
-        }
-
-        if (airsAt) show(new Date(airsAt), true);
-        if (!lookup) return;
-        fetch(lookup).then(response => response.ok ? response.json() : {}).then(({episode}) => {
-            if (!episode) return;
-            // More than a day apart: probably not the same episode, so keep the date already shown
-            if (date && Math.abs(Date.parse(episode.date) - Date.parse(date)) > DAY) return;
-            if (episode.airs_at) {
-                if (Date.parse(episode.airs_at) < Date.now()) return;
-                show(new Date(episode.airs_at), true);
-            } else if (!date) {
-                show(new Date(episode.date), false);
-            } else {
-                return;
-            }
-            const credit = document.getElementById('nextEpisodeCredit');
-            credit.href = episode.url || 'https://www.tvmaze.com/';
-            credit.hidden = false;
-        }).catch(() => {});  // extra information only: the page works without it
-    })();
-</script>
+<script src="/static/js/next-episode.js?v={{ asset_version }}"></script>
+<script>startNextEpisode(document.getElementById('nextEpisode'));</script>
 {% endif %}
 {% endmacro %}
 

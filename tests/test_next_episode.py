@@ -89,6 +89,29 @@ class NextEpisodeTests(unittest.TestCase):
                 self.assertEqual(self.client.get('/api/next-episode/1').get_json(), {'episode': None})
             self.assertEqual(lookup.call_count, 2)
 
+    def test_season_page_shows_it(self):
+        upcoming = {'air_date': day(3), 'season_number': 2, 'episode_number': 5}
+        show = {'name': 'Show', 'next_episode_to_air': upcoming}
+        with patch.object(media_server, '_user_db') as db, \
+                patch.object(media_server, 'get_cached_tmdb_data', side_effect=lambda url, params='': (
+                    {'tv_results': [{'id': 7, 'name': 'Show'}]} if '/find/' in url
+                    else {'name': 'Season 2', 'episodes': []} if '/season/' in url else show)):
+            db.return_value.__enter__.return_value.get_tvshow_by_imdb_id.return_value = None
+            html = self.client.get('/series/tt1/season/2').get_data(as_text=True)
+        self.assertIn('data-label="S2 E5"', html)
+        self.assertIn('data-lookup="/api/next-episode/7"', html)
+        self.assertRegex(html, r'next-episode\.js\?v=\d+')
+
+    def test_popup_gets_it(self):
+        upcoming = {'air_date': day(3), 'season_number': 2, 'episode_number': 5}
+        with patch.object(media_server, '_user_db') as db, \
+                patch.object(media_server, 'get_cached_tmdb_data', return_value={'next_episode_to_air': upcoming}):
+            store = db.return_value.__enter__.return_value
+            store.get_my_list.return_value = []
+            store.get_tvshow_by_imdb_id.return_value = MagicMock(tmdb_id=7, to_dict=lambda: {'title': 'Show'})
+            item = self.client.get('/api/title_info/series/tt1').get_json()['item']
+        self.assertEqual(item['next_episode']['label'], 'S2 E5')
+
     def test_network_error_becomes_tvmaze_error(self):
         with patch.object(tvmaze_api.requests, 'get', side_effect=requests.ConnectionError):
             with self.assertRaises(tvmaze_api.TvMazeError):
