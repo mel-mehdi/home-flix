@@ -68,7 +68,7 @@ def decode_text(raw: bytes) -> str:
     for encoding in ('utf-8-sig', 'utf-16'):
         try:
             text = raw.decode(encoding)
-            if encoding == 'utf-16' and '-->' not in text:
+            if encoding == 'utf-16' and '-->' not in text and 'Dialogue:' not in text:
                 continue
             return text
         except UnicodeDecodeError:
@@ -109,6 +109,53 @@ def parse_cues(text: str) -> List[Tuple[str, str, str]]:
     return cues
 
 
+_ASS_TIME = re.compile(r'(\d+):(\d{1,2}):(\d{1,2})[.:](\d{1,3})$')
+_ASS_BLOCK = re.compile(r'\{[^}]*\}')
+_ASS_SIGN = re.compile(r'\\(?:pos|move|k|K|kf|ko|p[1-9])(?![a-z])')  # placed signs, karaoke, drawings
+_BIDI_MARKS = re.compile('[\u200e\u200f\u202a-\u202e\u2066-\u2069]')
+
+
+def parse_ass_cues(text: str) -> List[Tuple[str, str, str]]:
+    """The dialogue of an .ass/.ssa file (most Arabic anime files), as parse_cues returns it.
+
+    Signs placed on the picture, karaoke and drawings are left out: as plain lines they would
+    cover the dialogue. A file made of nothing else keeps its placed lines.
+    """
+    dialogue, everything = [], []
+    fields: List[str] = []
+    in_events = False
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith('['):
+            in_events = line.lower() == '[events]'
+        elif in_events and line.lower().startswith('format:'):
+            fields = [name.strip().lower() for name in line.split(':', 1)[1].split(',')]
+        elif in_events and line.lower().startswith('dialogue:') and fields:
+            # Text is the last field, and the only one that may hold commas
+            values = dict(zip(fields, line.split(':', 1)[1].split(',', len(fields) - 1)))
+            start = _ASS_TIME.match(values.get('start', '').strip())
+            end = _ASS_TIME.match(values.get('end', '').strip())
+            raw = values.get('text', '')
+            if not (start and end) or re.search(r'\\p[1-9]', raw):
+                continue
+            body = _ASS_BLOCK.sub('', raw).replace('\\N', '\n').replace('\\n', '\n').replace('\\h', ' ')
+            body = clean_cue_text(_BIDI_MARKS.sub('', body))  # the player sets the direction itself
+            body = '\n'.join(part.strip() for part in body.splitlines() if part.strip())
+            if not body:
+                continue
+            cue = (_ass_time(start), _ass_time(end), body)
+            everything.append(cue)
+            if not any(_ASS_SIGN.search(block) for block in _ASS_BLOCK.findall(raw)):
+                dialogue.append(cue)
+    # Layers repeat a line for its outline or shadow; lines may be stored out of order
+    return sorted(dict.fromkeys(dialogue if len(dialogue) >= 5 else everything))
+
+
+def _ass_time(match: re.Match) -> str:
+    hours, minutes, seconds, fraction = match.groups()
+    return f'{int(hours):02d}:{int(minutes):02d}:{int(seconds):02d}.{fraction.ljust(3, "0")}'
+
+
 def to_vtt(cues: List[Tuple[str, str, str]]) -> str:
     parts = ['WEBVTT', '']
     for start, end, body in cues:
@@ -118,7 +165,8 @@ def to_vtt(cues: List[Tuple[str, str, str]]) -> str:
 
 def _pick_file(names: List[str], episode: Optional[int]) -> Optional[str]:
     """The subtitle file in a ZIP: the one naming this episode when there are several"""
-    subs = [n for n in names if n.lower().endswith(('.srt', '.vtt'))]
+    subs = [n for n in names if n.lower().endswith(('.srt', '.vtt'))] \
+        or [n for n in names if n.lower().endswith(('.ass', '.ssa'))]
     if len(subs) <= 1 or episode is None:
         return subs[0] if subs else None
     pattern = re.compile(rf'(?:e|ep|episode|[\s._-])0*{episode}(?!\d)', re.I)
@@ -126,14 +174,15 @@ def _pick_file(names: List[str], episode: Optional[int]) -> Optional[str]:
 
 
 def _subtitle_from_download(content: bytes, episode: Optional[int]) -> Optional[str]:
-    """WebVTT from a downloaded .srt/.vtt, or from the right file inside a .zip"""
+    """WebVTT from a downloaded .srt/.vtt/.ass, or from the right file inside a .zip"""
     if content[:2] == b'PK':
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             name = _pick_file(archive.namelist(), episode)
             if not name:
                 return None
             content = archive.read(name)
-    cues = parse_cues(decode_text(content))
+    text = decode_text(content)
+    cues = parse_ass_cues(text) if re.search(r'^\[Events\]', text, re.M | re.I) else parse_cues(text)
     return to_vtt(cues) if len(cues) >= 5 else None  # a handful of lines is not a real file
 
 
@@ -208,7 +257,7 @@ def from_subdl(ep: Episode, language: str = 'AR') -> Optional[str]:
     for sub in data.get('subtitles') or []:
         for f in sub.get('unpack_files') or []:
             if (f.get('language') or language).upper() == language and _same_episode(ep, f.get('season'), f.get('episode')) \
-                    and (f.get('format') or 'srt').lower() in ('srt', 'vtt') and f.get('url'):
+                    and (f.get('format') or 'srt').lower() in ('srt', 'vtt', 'ass', 'ssa') and f.get('url'):
                 downloads.append((bool(f.get('hi')), f['url']))
         if not sub.get('url'):
             continue
@@ -218,6 +267,7 @@ def from_subdl(ep: Episode, language: str = 'AR') -> Optional[str]:
             # A season pack SubDL didn't unpack: the episode's file is picked by name in the ZIP
             downloads.append((True, sub['url']))
     # Not hearing-impaired first, packs last; a few tries at most (each is a download)
+    refused = None
     for _, path in sorted(downloads, key=lambda d: d[0])[:6]:
         # SubDL appends the API key to its links, but a free key on a download counts as a
         # paid download and is refused (429). Without it the anonymous allowance applies
@@ -226,11 +276,16 @@ def from_subdl(ep: Episode, language: str = 'AR') -> Optional[str]:
         response = requests.get(SUBDL_DOWNLOAD + path, headers={'User-Agent': USER_AGENT}, timeout=TIMEOUT)
         if response.status_code == 404:
             continue
+        if response.status_code == 403:  # some files need a paid SubDL key; the others may not
+            refused = response
+            continue
         response.raise_for_status()
         if response.ok:
             vtt = _subtitle_from_download(response.content, ep.episode)
             if vtt:
                 return vtt
+    if refused is not None:
+        refused.raise_for_status()  # not a miss: the file exists, so ask again another time
     return None
 
 

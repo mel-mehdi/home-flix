@@ -146,7 +146,8 @@ class AniListClient:
             raise AnimeMetadataError('AniList lookup failed') from exc
 
     def season_entry(self, anilist_id: int) -> Optional[Dict[str, Any]]:
-        """Episode count, status and related anime of one entry, to walk from season to season.
+        """Episode count, status and related anime of one entry, to walk from season to season,
+        with its titles and start date (year, month, day or None) to find it on another site.
 
         Same field names as EmnexAnime's /api/anime/<id>, which costs a request of its quota.
         """
@@ -158,6 +159,9 @@ class AniListClient:
         query SeasonEntry($id: Int) {
           Media(id: $id, type: ANIME) {
             id status episodes
+            title { romaji english }
+            synonyms
+            startDate { year month day }
             relations { edges { relationType(version: 2)
                                 node { id type format seasonYear startDate { year } } } }
           }
@@ -179,6 +183,10 @@ class AniListClient:
             'id': media.get('id'),
             'status': media.get('status'),
             'episodes': media.get('episodes'),
+            'titles': [title for title in ((media.get('title') or {}).get('english'),
+                                           (media.get('title') or {}).get('romaji')) if title],
+            'synonyms': media.get('synonyms') or [],
+            'started': _full_date(media.get('startDate')),
             'relations': [{
                 'relation': edge.get('relationType'),
                 'id': node.get('id'),
@@ -554,6 +562,11 @@ class AnimeMetadataClient:
             'playback_available': None,
             'source': 'kitsu',
         }
+
+
+def _full_date(date: Optional[Dict[str, Any]]) -> Optional[Tuple[int, int, int]]:
+    parts = tuple((date or {}).get(part) for part in ('year', 'month', 'day'))
+    return parts if all(parts) else None
 
 
 def _normalize_anilist_media(item: Dict[str, Any]) -> Dict[str, Any]:

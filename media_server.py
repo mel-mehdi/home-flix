@@ -21,7 +21,7 @@ from utils import cache_manager, make_api_request, measure_time
 from anime_catalog import AnimeCatalog
 import anime_browse
 from emnex_api import EmnexAnimeClient, EmnexAnimeError
-from anipub_api import PLAYER_ORIGIN, AnipubClient, AnipubApiError, synced_player_url
+from anipub_api import PLAYER_ORIGIN, AnipubClient, AnipubApiError, synced_player_url, title_likeness
 from anime_metadata import AnimeMetadataClient, AnimeMetadataError
 import source_health
 import arabic_subtitles
@@ -1122,24 +1122,104 @@ def add_anipub_source(embed_sources: List[str], tmdb_id, kind: str, season: int 
     return [route, *embed_sources]
 
 
-def _anipub_player_url(details: Dict[str, Any], episode_number: int) -> Optional[str]:
-    """The page AniPub plays an episode on, or None when it doesn't have that episode.
+def _anipub_links(details: Dict[str, Any]) -> List[Any]:
+    """An entry's episode links in order, from episode 1.
 
     AniPub keeps episode 1 (or the movie) in 'link', and 'ep' goes on from episode 2: Death Note
     has 37 episodes, 36 of them in 'ep'. Without a 'link', 'ep' is taken to start at episode 1.
     """
     local = details.get('local') if isinstance(details.get('local'), dict) else details
     if not isinstance(local, dict):
-        return None
+        return []
     episodes = local.get('ep') if isinstance(local.get('ep'), list) else []
     links = [episode.get('link') if isinstance(episode, dict) else None for episode in episodes]
-    if local.get('link'):
-        links.insert(0, local['link'])
+    return [local['link'], *links] if local.get('link') else links
+
+
+def _anipub_player_url(details: Dict[str, Any], episode_number: int) -> Optional[str]:
+    """The page AniPub plays an episode on, or None when it doesn't have that episode"""
+    links = _anipub_links(details)
     if not 1 <= episode_number <= len(links):
         return None
     candidate = links[episode_number - 1]
     match = re.search(r'https?://[^\s]+', str(candidate or '').replace('&amp;', '&'))
     return match.group(0).rstrip('"\'') if match else None
+
+
+def _anipub_season_url(anilist_id: int, episode_number: int, show_results: List[Dict[str, Any]]) -> Optional[str]:
+    """An episode of one season (an AniList entry) on AniPub, or None when it isn't there.
+
+    show_results: AniPub's search results for the show, which usually include every season.
+    """
+    entry = anime_metadata_client.anilist.season_entry(anilist_id) or {}
+    titles, started = entry.get('titles') or [], entry.get('started')
+    if not titles or not started:
+        return None
+    names = titles + (entry.get('synonyms') or [])  # "Season 2" may be "Christmas Showdown" there
+    checked = set()
+    # AniPub finds only names holding the exact text searched for, so the start of a title
+    # ("Demon Slayer") can find seasons the show's full name doesn't
+    queries = dict.fromkeys([title.split(':')[0].strip() for title in titles] + titles)
+    for query in (None, *queries):
+        found = show_results if query is None else anipub_client.search(query)
+        found = [item for item in found if isinstance(item, dict) and item.get('Id') and item['Id'] not in checked]
+        found.sort(key=lambda item: -title_likeness(item.get('Name') or '', names))
+        for item in found[:4]:  # each one is a request
+            checked.add(item['Id'])
+            likeness = title_likeness(item.get('Name') or '', names)
+            if likeness < 0.3:
+                break
+            aired = anipub_client.aired(int(item['Id']))
+            # Films made from a season start weeks before or after it
+            same = abs((aired - date(*started)).days) <= 7 if aired else likeness == 1
+            url = _anipub_player_url(anipub_client.details(int(item['Id'])), episode_number) if same else None
+            if url:
+                return url
+    return None
+
+
+def _anipub_episode_url(tmdb: Dict[str, Any], tmdb_id: int, kind: str, season: int, episode: int) -> str:
+    """The page AniPub plays a TMDB movie or episode on. Raises AnipubApiError when it has none.
+
+    TMDB may split a show into the same seasons as AniPub (Attack on Titan) or count it as one
+    long season (Tokyo Revengers: 63 episodes), and AniPub may do either as well (Black Clover:
+    170 in one entry). AniList's seasons, found as for Source 1, connect the two.
+    """
+    title = tmdb.get('name') or tmdb.get('title') or tmdb.get('original_name') or tmdb.get('original_title') or ''
+    results = [item for item in anipub_client.search(title) if isinstance(item, dict)]
+    if not results:
+        raise AnipubApiError(f'AniPub has no match for {title}')
+    wanted = _anipub_title_key(title)
+    show = min(results, key=lambda item: (
+        _anipub_title_key(item.get('Name') or '') != wanted,
+        abs(len(item.get('Name') or '') - len(title)),
+    ))
+    if kind == 'movie' or season <= 1:
+        url = _anipub_player_url(anipub_client.details(int(show['Id'])), episode)
+        if url or kind == 'movie':
+            if url:
+                return url
+            raise AnipubApiError('AniPub has no player link for this movie')
+
+    before = sum(item['episode_count'] for item in _tmdb_seasons(tmdb_id) if item['season_number'] < season)
+    number = before + episode  # counted from the start of the show
+    try:
+        match = _emnex_anime_match(tmdb_id, kind, season, episode)
+        if match:
+            anilist_id, entry_episode = match
+            before = number - entry_episode
+            url = _anipub_season_url(anilist_id, entry_episode, results)
+            if url:
+                return url
+    except (AnimeMetadataError, EmnexAnimeError) as exc:
+        logger.warning("Season lookup for AniPub failed for TMDB %s S%sE%s: %s", tmdb_id, season, episode, exc)
+
+    # All seasons in one entry? One episode more than the seasons before is only an extra
+    details = anipub_client.details(int(show['Id']))
+    url = _anipub_player_url(details, number) if before and len(_anipub_links(details)) > before + 1 else None
+    if not url:
+        raise AnipubApiError(f'AniPub has no player link for S{season}E{episode} of {title}')
+    return url
 
 
 @app.route('/watch/anipub/tmdb/<kind>/<int:tmdb_id>/<int:season>/<int:episode>')
@@ -1149,25 +1229,7 @@ def watch_anipub_tmdb(kind, tmdb_id, season, episode):
     try:
         tmdb = _tmdb_details(tmdb_id, kind)
         title = tmdb.get('name') or tmdb.get('title') or tmdb.get('original_name') or tmdb.get('original_title') or ''
-        results = anipub_client.search(title)
-        wanted = _anipub_title_key(title)
-        candidates = [item for item in results if isinstance(item, dict)]
-        candidates.sort(key=lambda item: (
-            _anipub_title_key(item.get('Name') or '') != wanted,
-            abs(len(item.get('Name') or '') - len(title)),
-        ))
-        chosen = candidates[0] if candidates else None
-        if not chosen:
-            raise AnipubApiError(f'AniPub has no match for {title}')
-        details = anipub_client.details(int(chosen['Id']))
-        episode_number = episode
-        if kind == 'tv' and season > 1:
-            seasons = _tmdb_seasons(tmdb_id)
-            episode_number += sum(item['episode_count'] for item in seasons
-                                  if item['season_number'] < season)
-        player_url = _anipub_player_url(details, episode_number)
-        if not player_url:
-            raise AnipubApiError(f'AniPub has no player link for episode {episode_number}')
+        player_url = _anipub_episode_url(tmdb, tmdb_id, kind, season, episode)
     except (AnipubApiError, KeyError, TypeError, ValueError) as exc:
         logger.warning("AniPub lookup failed for TMDB %s %s S%sE%s: %s", kind, tmdb_id, season, episode, exc)
         return render_template('emnex_missing.html', reason='missing'), 404

@@ -10,6 +10,9 @@ class AnipubWatchTests(unittest.TestCase):
         no_login = patch.dict(media_server.app.before_request_funcs, {None: []})
         no_login.start()
         self.addCleanup(no_login.stop)
+        no_seasons = patch.object(media_server, '_emnex_anime_match', return_value=None)
+        no_seasons.start()
+        self.addCleanup(no_seasons.stop)
         media_server.app.config['TESTING'] = True
         self.client = media_server.app.test_client()
 
@@ -24,7 +27,7 @@ class AnipubWatchTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
-        self.assertIn('https://anipub.org/play/123/1/sub', html)
+        self.assertIn('https://megaplay.buzz/stream/mal/123/1/sub', html)
         self.assertIn('Episode 1', html)
         # The watch page has the back, title and fullscreen controls; no second set here
         for duplicate in ('topbar', 'backButton', 'fullscreenButton'):
@@ -113,8 +116,8 @@ class AnipubWatchTests(unittest.TestCase):
         self.assertIn('{"kind": "movie", "tmdb": 42}', html)
 
     def test_no_arabic_subtitles_on_a_player_without_a_clock(self):
-        html = self._watch('https://anipub.org/play/123/1/sub', '/watch/anipub/tmdb/tv/1/1/1')
-        self.assertIn('src="https://anipub.org/play/123/1/sub"', html)
+        html = self._watch('https://player.example/123/1', '/watch/anipub/tmdb/tv/1/1/1')
+        self.assertIn('src="https://player.example/123/1"', html)
         self.assertNotIn('id="subtitles"', html)
 
 
@@ -123,12 +126,15 @@ class SyncedPlayerUrlTests(unittest.TestCase):
         for link, path in {
             'https://www.anipub.org/video/53370/dub': '53370/dub',
             'https://anipub.org/video/161965/sub': '161965/sub',
+            'https://anipub.org/play/61967/1/sub': 'mal/61967/1/sub',
+            'https://www.anipub.org/Video/114721/dub': '114721/dub',
             'https://gogoanime.com.by/streaming.php?id=x-534&ep=10789&server=hd-1&type=sub': '10789/sub',
         }.items():
-            self.assertEqual(synced_player_url(link), f'https://megaplay.buzz/stream/s-2/{path}')
+            path = path if path.startswith('mal/') else f's-2/{path}'
+            self.assertEqual(synced_player_url(link), f'https://megaplay.buzz/stream/{path}')
 
     def test_other_links_are_left_alone(self):
-        for link in ('', 'https://anipub.org/play/123/1/sub', 'https://evil.example/video/1/sub',
+        for link in ('', 'https://anipub.org/play/123/sub', 'https://evil.example/video/1/sub',
                      'https://anipub.org.evil.example/video/1/sub', 'https://anipub.org/video/../1/sub',
                      'https://gogoanime.com.by/streaming.php?ep=1/../2&type=sub',
                      'https://gogoanime.com.by/streaming.php?ep=1&type=raw'):
