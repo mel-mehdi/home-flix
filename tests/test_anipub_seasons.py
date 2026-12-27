@@ -87,6 +87,21 @@ class SeasonTests(unittest.TestCase):
         self.match.return_value = (3, 1)
         self.assertEqual(self.url(1, 27), video(400))
 
+    def test_a_film_at_the_end_of_the_first_entry_is_not_the_next_episode(self):
+        # Spy x Family: TMDB has one long season, AniPub's first entry ends with a film
+        with patch.dict(ANIPUB, {91: (*ANIPUB[91][:3], 27)}), \
+                patch.object(media_server, '_tmdb_seasons', return_value=[{'season_number': 1, 'episode_count': 50}]):
+            self.match.return_value = (3, 1)
+            self.assertEqual(self.url(1, 27), video(400))
+            self.match.return_value = (1, 5)
+            self.assertEqual(self.url(1, 5), video(104))
+            self.match.return_value = None
+            self.assertEqual(self.url(1, 5), video(104))
+
+    def test_links_with_a_slash_too_many(self):
+        self.assertEqual(media_server._anipub_player_url({'local': {'link': 'src=https:///www.anipub.org/video/7/dub'}}, 1),
+                         'https://www.anipub.org/video/7/dub')
+
     def test_a_season_anipub_lacks_never_plays_another(self):
         self.match.return_value = (9, 1)
         with self.assertRaises(AnipubApiError):

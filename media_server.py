@@ -1160,8 +1160,8 @@ def _anipub_player_url(details: Dict[str, Any], episode_number: int) -> Optional
     if not 1 <= episode_number <= len(links):
         return None
     candidate = links[episode_number - 1]
-    match = re.search(r'https?://[^\s]+', str(candidate or '').replace('&amp;', '&'))
-    return match.group(0).rstrip('"\'') if match else None
+    match = re.search(r'(https?:)/+([^\s/][^\s]*)', str(candidate or '').replace('&amp;', '&'))
+    return f'{match.group(1)}//{match.group(2)}'.rstrip('"\'') if match else None  # some have https:///
 
 
 def _anipub_season_url(anilist_id: int, episode_number: int, show_results: List[Dict[str, Any]]) -> Optional[str]:
@@ -1212,25 +1212,37 @@ def _anipub_episode_url(tmdb: Dict[str, Any], tmdb_id: int, kind: str, season: i
         _anipub_title_key(item.get('Name') or '') != wanted,
         abs(len(item.get('Name') or '') - len(title)),
     ))
+    seasons = _tmdb_seasons(tmdb_id) if kind == 'tv' else []
+    first_url = None
     if kind == 'movie' or season <= 1:
-        url = _anipub_player_url(anipub_client.details(int(show['Id'])), episode)
-        if url or kind == 'movie':
-            if url:
-                return url
+        details = anipub_client.details(int(show['Id']))
+        first_url = _anipub_player_url(details, episode)
+        # When TMDB's season 1 is longer than this entry, it goes on in others, and the end of
+        # this one may be a film (Spy x Family): then AniList decides, below
+        goes_on = any(item['season_number'] == 1 and item['episode_count'] > len(_anipub_links(details))
+                      for item in seasons)
+        if first_url and not goes_on:
+            return first_url
+        if kind == 'movie':
             raise AnipubApiError('AniPub has no player link for this movie')
 
-    before = sum(item['episode_count'] for item in _tmdb_seasons(tmdb_id) if item['season_number'] < season)
+    before = sum(item['episode_count'] for item in seasons if item['season_number'] < season)
     number = before + episode  # counted from the start of the show
     try:
         match = _emnex_anime_match(tmdb_id, kind, season, episode)
         if match:
             anilist_id, entry_episode = match
             before = number - entry_episode
+            if first_url and not before:
+                return first_url
             url = _anipub_season_url(anilist_id, entry_episode, results)
             if url:
                 return url
     except (AnimeMetadataError, EmnexAnimeError) as exc:
         logger.warning("Season lookup for AniPub failed for TMDB %s S%sE%s: %s", tmdb_id, season, episode, exc)
+        match = None
+    if first_url and not match:
+        return first_url  # nothing says it belongs to another season
 
     # All seasons in one entry? One episode more than the seasons before is only an extra
     details = anipub_client.details(int(show['Id']))
