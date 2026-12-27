@@ -25,6 +25,9 @@ class AnipubWatchTests(unittest.TestCase):
         html = response.get_data(as_text=True)
         self.assertIn('https://anipub.org/play/123/1/sub', html)
         self.assertIn('Episode 1', html)
+        # The watch page has the back, title and fullscreen controls; no second set here
+        for duplicate in ('topbar', 'backButton', 'fullscreenButton'):
+            self.assertNotIn(duplicate, html)
 
     def test_anipub_source_is_after_emnex(self):
         with patch.object(media_server, '_tmdb_details',

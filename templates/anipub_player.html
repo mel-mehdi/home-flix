@@ -3,158 +3,19 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ title }} - AniPub - HOME FLIX</title>
+    <title>{{ title }} - {{ episode_label }} - AniPub - HOME FLIX</title>
     <style>
-        * { box-sizing: border-box; }
-        html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #000;
-                     color: #fff; font: 16px/1.4 "Helvetica Neue", Inter, Arial, sans-serif; }
+        html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #000; }
         /* AniPub is a standalone player: never inherit the site's global navigation */
-        #navbar, .navbar, nav, header:not(.topbar), .subpage-nav, [id^="navbar"] { display: none !important; }
-        .stage { position: fixed; inset: 0; background: #000; }
-        .player-frame { width: 100%; height: 100%; border: 0; background: #000; }
-        .topbar { position: fixed; z-index: 20; left: 0; right: 0; top: 0; height: 82px;
-                  display: grid; grid-template-columns: 64px 1fr 64px; align-items: center;
-                  padding: 8px 24px 28px; background: linear-gradient(rgba(0,0,0,.85), transparent);
-                  transition: opacity .25s; }
-        .topbar.hidden, .bottom.hidden { opacity: 0; pointer-events: none; }
-        .back { width: 48px; height: 48px; border: 0; background: transparent; color: #fff;
-                cursor: pointer; display: grid; place-items: center; }
-        .back svg { width: 34px; height: 34px; }
-        .now-title { min-width: 0; text-align: center; text-shadow: 0 2px 5px #000;
-                     overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-        .now-title strong { font-size: 18px; }
-        .now-title span { margin-left: 12px; color: #ddd; }
-        .bottom { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; height: 82px;
-                  display: flex; align-items: center; justify-content: flex-end; gap: 10px;
-                  padding: 30px 2.5vw 12px;
-                  background: linear-gradient(transparent, rgba(0,0,0,.55) 45%, rgba(0,0,0,.9));
-                  transition: opacity .25s; }
-        .control { width: 48px; height: 48px; border: 0; background: transparent; color: #fff;
-                   display: grid; place-items: center; cursor: pointer; transition: transform .15s; }
-        .control:hover, .control:focus-visible { transform: scale(1.2); outline: none; }
-        .control svg { width: 34px; height: 34px; }
-        .panel { position: fixed; z-index: 30; right: 2.5vw; bottom: 96px; min-width: 280px;
-                 max-width: calc(100vw - 24px); padding: 16px; background: rgba(38,38,38,.97);
-                 border-radius: 4px; box-shadow: 0 8px 30px rgba(0,0,0,.6); }
-        .panel[hidden] { display: none; }
-        .panel h3 { margin: 0 0 10px; font-size: 20px; }
-        .panel p { margin: 8px 0; color: #bbb; font-size: 14px; }
-        .panel button, .panel a { display: inline-block; margin: 4px 6px 4px 0; padding: 9px 12px;
-                                  border: 1px solid #777; border-radius: 3px; background: #2a2a2a;
-                                  color: #fff; text-decoration: none; cursor: pointer; font: inherit; }
-        .panel button:hover, .panel a:hover { background: #444; }
-        body.auto-hidden { cursor: none; }
-        body.auto-hidden .topbar, body.auto-hidden .bottom { opacity: 0; pointer-events: none; }
-        @media (max-width: 600px) {
-            .topbar { height: 68px; padding-left: 8px; padding-right: 8px; }
-            .now-title strong { font-size: 15px; }
-            .now-title span { display: block; margin: 0; font-size: 13px; }
-            .bottom { height: 68px; padding: 18px 8px 8px; }
-            .panel { bottom: 82px; right: 12px; min-width: 0; width: calc(100vw - 24px); }
-        }
+        #navbar, .navbar, nav, header, .subpage-nav, [id^="navbar"] { display: none !important; }
+        .player-frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
     </style>
 </head>
 <body>
-    <main class="stage" id="stage">
-        <iframe id="playerFrame" class="player-frame" src="{{ player_url }}"
-                allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-                allowfullscreen referrerpolicy="no-referrer"></iframe>
-    </main>
-
-    <header class="topbar" id="topbar">
-        <button class="back" type="button" id="backButton" aria-label="Back">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z" fill="currentColor"/></svg>
-        </button>
-        <div class="now-title"><strong>{{ title }}</strong><span>{{ episode_label }}</span></div>
-        <div></div>
-    </header>
-
-    <div class="bottom" id="bottom">
-        {% if tmdb_id and season and episode_number %}
-        <button class="control" type="button" id="subtitlesButton" aria-label="Arabic subtitles" title="Arabic subtitles">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm0 4h8v2H6v-2z"/></svg>
-        </button>
-        {% endif %}
-        <button class="control" type="button" id="fullscreenButton" aria-label="Fullscreen" title="Fullscreen">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
-        </button>
-    </div>
-
-    {% if tmdb_id and season and episode_number %}
-    <section class="panel" id="subtitlesPanel" hidden role="dialog" aria-label="Arabic subtitles">
-        <h3>Arabic subtitles</h3>
-        <p id="subtitleStatus">Lookup a track from the configured subtitle sources.</p>
-        <button type="button" id="loadArabicSubtitles">Find Arabic subtitles</button>
-        <a id="arabicSubtitleDownload" hidden download="Arabic.vtt">Download .vtt</a>
-        <p>A cross-origin AniPub player cannot accept injected timed tracks.</p>
-    </section>
-    {% endif %}
-
-    <script>
-        const stage = document.getElementById('stage');
-        const topbar = document.getElementById('topbar');
-        const bottom = document.getElementById('bottom');
-        let hideTimer;
-        function revealControls() {
-            document.body.classList.remove('auto-hidden');
-            topbar.classList.remove('hidden');
-            bottom.classList.remove('hidden');
-            clearTimeout(hideTimer);
-            hideTimer = setTimeout(() => {
-                if (document.getElementById('subtitlesPanel') && !document.getElementById('subtitlesPanel').hidden) return;
-                document.body.classList.add('auto-hidden');
-            }, 2800);
-        }
-        document.addEventListener('mousemove', revealControls);
-        document.addEventListener('touchstart', revealControls, { passive: true });
-        revealControls();
-
-        document.getElementById('backButton').addEventListener('click', () => history.length > 1 ? history.back() : location.assign('/anime'));
-        document.getElementById('fullscreenButton').addEventListener('click', async () => {
-            try {
-                if (document.fullscreenElement) await document.exitFullscreen();
-                else await stage.requestFullscreen();
-            } catch (_) {}
-        });
-        document.addEventListener('keydown', event => {
-            if (event.key === 'Escape') document.getElementById('subtitlesPanel')?.setAttribute('hidden', '');
-            if (event.key.toLowerCase() === 'f') document.getElementById('fullscreenButton').click();
-        });
-
-        const subtitlesButton = document.getElementById('subtitlesButton');
-        const subtitlesPanel = document.getElementById('subtitlesPanel');
-        if (subtitlesButton) {
-            subtitlesButton.addEventListener('click', () => {
-                subtitlesPanel.hidden = !subtitlesPanel.hidden;
-                revealControls();
-            });
-        }
-        const loadArabicSubtitles = document.getElementById('loadArabicSubtitles');
-        if (loadArabicSubtitles) {
-            loadArabicSubtitles.addEventListener('click', async () => {
-                const status = document.getElementById('subtitleStatus');
-                const download = document.getElementById('arabicSubtitleDownload');
-                status.textContent = 'Looking for Arabic subtitles…';
-                download.hidden = true;
-                try {
-                    const params = new URLSearchParams({
-                        tmdb: '{{ tmdb_id }}', kind: 'tv',
-                        s: '{{ season }}', e: '{{ episode_number }}'
-                    });
-                    const response = await fetch('/api/subtitles/arabic?' + params);
-                    const data = await response.json();
-                    if (!response.ok || !data.track) {
-                        status.textContent = 'No Arabic subtitle track is available for this episode.';
-                        return;
-                    }
-                    download.href = data.track.url;
-                    download.hidden = false;
-                    status.textContent = 'Arabic track found (' + (data.track.source || 'subtitle source') + ').';
-                } catch (_) {
-                    status.textContent = 'Arabic subtitle lookup failed.';
-                }
-            });
-        }
-    </script>
+    <!-- No bars of our own here: AniPub's player has its playback controls, and the
+         watch page (player.html) already shows back, title, fullscreen and source. -->
+    <iframe id="playerFrame" class="player-frame" src="{{ player_url }}"
+            allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+            allowfullscreen referrerpolicy="no-referrer"></iframe>
 </body>
 </html>
